@@ -6,43 +6,64 @@
 <title>دردشة الحطامي</title>
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
-  header{background:#000;border-bottom:2px solid #d4af37;padding:14px;text-align:center}
-  header h1{margin:0;color:#d4af37;font-size:26px} header small{color:#cbbd8f}
-  main{max-width:560px;margin:auto;padding:14px}
-  input,button{width:100%;padding:13px;margin:6px 0;border-radius:12px;font-size:17px}
-  input{background:#1d1d1d;border:1px solid #555;color:#fff}
+  body.light{background:#f7f3e8;color:#222}
+  body.light .card,body.light .user,body.light .m{background:#fff;color:#222}
+  body.light input,body.light textarea{background:#fff;color:#222}
+  header{background:#000;border-bottom:2px solid #d4af37;padding:12px;text-align:center;position:relative}
+  header h1{margin:0;color:#d4af37;font-size:25px} header small{color:#cbbd8f}
+  main{max-width:580px;margin:auto;padding:12px 12px 90px}
+  input,button,textarea,select{width:100%;padding:12px;margin:5px 0;border-radius:12px;font-size:16px}
+  input,textarea,select{background:#1d1d1d;border:1px solid #555;color:#fff}
   button{background:#d4af37;color:#000;border:0;font-weight:bold;cursor:pointer}
   button.ghost{background:#222;color:#d4af37;border:1px solid #d4af37}
-  .card{background:#1a1a1a;border:1px solid #3a3220;border-radius:16px;padding:16px;margin:12px 0}
-  .user{display:flex;justify-content:space-between;align-items:center;background:#1d1d1d;
-    border:1px solid #3a3220;border-radius:14px;padding:14px;margin:8px 0;cursor:pointer;font-size:18px}
-  .dot{width:11px;height:11px;border-radius:50%;background:#666;display:inline-block;margin-inline-end:7px}
+  button.small{width:auto;padding:8px 13px;font-size:15px}
+  .card{background:#1a1a1a;border:1px solid #3a3220;border-radius:16px;padding:14px;margin:10px 0}
+  .user{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#1d1d1d;
+    border:1px solid #3a3220;border-radius:14px;padding:13px;margin:7px 0;cursor:pointer;font-size:17px}
+  .dot{width:11px;height:11px;border-radius:50%;background:#666;display:inline-block;margin-inline-end:6px}
   .dot.on{background:#35d05a}.badge{background:#d4af37;color:#000;border-radius:50%;padding:2px 9px;font-weight:bold}
-  #msgs{display:flex;flex-direction:column;gap:8px;min-height:45vh;padding:10px 0}
-  .m{max-width:82%;padding:10px 13px;border-radius:16px;background:#262626;line-height:1.5;word-break:break-word}
-  .m.me{align-self:flex-start;background:#4a3d14}.m small{display:block;color:#cbbd8f;font-size:12px;margin-top:4px}
-  .row{display:flex;gap:8px}.row input{flex:1}.row button{width:auto;padding:13px 20px}
+  #msgs{display:flex;flex-direction:column;gap:8px;min-height:42vh;padding:10px;border-radius:16px}
+  .m{max-width:84%;padding:10px 13px;border-radius:16px;background:#262626;line-height:1.55;word-break:break-word;cursor:pointer}
+  .m.me{align-self:flex-start;background:#4a3d14} body.light .m.me{background:#f3e2a7}
+  .m small{display:block;color:#cbbd8f;font-size:12px;margin-top:4px}
+  .m img,.m video{max-width:100%;border-radius:12px}
+  .m .sticker{font-size:44px;text-align:center}
+  .m .react{font-size:15px}
+  .row{display:flex;gap:7px;align-items:center}.row input{flex:1}.row button{width:auto;padding:12px 16px}
   .err{color:#ff8a8a;min-height:22px}.muted{color:#cbbd8f;font-size:14px}
-  .hidden{display:none}.eye{position:relative}.eye button{position:absolute;left:4px;top:8px;width:auto;
-    background:none;color:#d4af37;padding:6px}
-  .chatbar{display:flex;align-items:center;gap:10px;background:#000;border:1px solid #3a3220;
-    border-radius:16px;padding:10px 14px;margin:12px 0;position:relative}
-  .chatbar .who{flex:1}.chatbar button{width:auto;margin:0;padding:10px 14px}
-  .callmenu{position:absolute;top:64px;inset-inline-end:10px;background:#1d1d1d;
-    border:1px solid #d4af37;border-radius:14px;padding:8px;z-index:20;min-width:230px}
-  .callmenu button{display:block;width:100%;text-align:right;background:#262626;color:#f5eeda;margin:4px 0}
-  #callOverlay{position:fixed;inset:0;background:#000;z-index:50;display:flex;
-    flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center}
-  #callOverlay.hidden{display:none}
-  #remoteVideo{width:100%;max-width:520px;max-height:55vh;background:#1a1a1a;border-radius:18px}
+  .hidden{display:none!important}.eye{position:relative}.eye button{position:absolute;left:4px;top:7px;width:auto;background:none;color:#d4af37;padding:6px}
+  .chatbar{display:flex;align-items:center;gap:8px;background:#000;border:1px solid #3a3220;border-radius:16px;padding:9px 12px;margin:10px 0;position:relative}
+  .chatbar .who{flex:1}.chatbar button{width:auto;margin:0;padding:9px 12px}
+  .menu{position:absolute;top:60px;inset-inline-end:0;background:#1d1d1d;border:1px solid #d4af37;border-radius:14px;padding:8px;z-index:40;min-width:255px;max-height:75vh;overflow:auto}
+  .menu button{display:block;width:100%;text-align:right;background:#262626;color:#f5eeda;margin:4px 0;font-size:16px}
+  .topbar{display:flex;align-items:center;gap:8px;position:relative}
+  .topbar .grow{flex:1}.topbar button{width:auto;margin:0;padding:9px 14px;font-size:20px}
+  .tabs{position:fixed;bottom:0;left:0;right:0;background:#000;border-top:2px solid #d4af37;display:flex;z-index:35}
+  .tabs button{flex:1;background:none;color:#cbbd8f;border-radius:0;margin:0;font-size:14px;padding:11px 2px}
+  .tabs button.on{color:#d4af37}
+  .grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+  .grid button{background:#262626;font-size:24px;padding:8px 0;margin:0}
+  .stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .stickers button{background:#262626;color:#f5eeda;font-size:15px;padding:12px 2px;margin:0}
+  #callOverlay{position:fixed;inset:0;background:#000;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center;overflow:auto}
+  #remoteVideo{width:100%;max-width:520px;max-height:50vh;background:#1a1a1a;border-radius:18px}
+  .tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .tiles video{width:150px;border-radius:12px;background:#222}
   #localVideo{width:110px;border-radius:12px;border:2px solid #d4af37;background:#222}
-  .callbtns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-  .callbtns button{width:auto;padding:14px 22px;border-radius:50px}
+  .callbtns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .callbtns button{width:auto;padding:13px 20px;border-radius:50px}
   button.danger{background:#c0392b;color:#fff}button.ok{background:#27ae60;color:#fff}
+  .diag{color:#cbbd8f;font-size:14px}
+  .status-ring{border:3px solid #d4af37;border-radius:50%;width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:26px;background:#262626}
+  .shortvid{width:100%;max-height:70vh;background:#000;border-radius:16px}
+  .bg1{background:#111}.bg2{background:#1a2a1a}.bg3{background:#1a1a2e}.bg4{background:#2e1a1a}
+  .bg5{background:#f7f3e8;color:#222}.bg6{background:#e8f0e8;color:#222}
+  .bg7{background:linear-gradient(160deg,#111,#3a2f10)}.bg8{background:linear-gradient(160deg,#0d1b2a,#1b263b)}
 </style>
 </head>
 <body>
-<header><h1>✦ الحطامي ✦</h1><small>ALHATAMI — دردشة الحطامي</small></header>
+<header><h1>✦ الحطامي ✦</h1><small>ALHATAMI — دردشة الحطامي 📢</small>
+  <div id="airplaneBanner" class="hidden" style="color:#ffd75e">✈️ وضع الطيران شغال — لا إرسال ولا استقبال</div></header>
 <main>
   <section id="auth" class="card">
     <h2 id="authTitle">تسجيل الدخول</h2>
@@ -55,39 +76,119 @@
     </div>
     <input id="identifier" placeholder="رقم الجوال أو البريد أو اسم المستخدم">
     <div class="eye"><input id="password" type="password" placeholder="كلمة المرور (8 على الأقل)">
-      <button type="button" onclick="togglePw()" aria-label="إظهار كلمة المرور">👁</button></div>
+      <button type="button" onclick="togglePw()">👁</button></div>
+    <input id="pin" class="hidden" placeholder="الرقم السري (التحقق بخطوتين) 6 أرقام" inputmode="numeric" maxlength="6">
     <p class="err" id="err"></p>
     <button id="mainBtn" onclick="submitAuth()">دخول</button>
     <button class="ghost" onclick="switchMode()" id="switchBtn">عندي حساب جديد؟ إنشاء حساب</button>
+    <button class="ghost" onclick="resetPassword()">نسيت كلمة المرور؟ رمز الاستعادة</button>
   </section>
 
   <section id="home" class="hidden">
-    <div class="card"><b id="meName"></b> <span class="muted">— أهلاً بك في دردشة الحطامي</span>
-      <button class="ghost" onclick="logout()">تسجيل الخروج</button></div>
-    <h3>المسجلون</h3><div id="users"></div>
+    <div class="topbar card"><div class="grow"><b id="meName"></b>
+      <span class="muted">— أهلاً بك</span></div>
+      <button class="ghost" onclick="toggleSearch()" aria-label="بحث">🔍</button>
+      <button class="ghost" onclick="toggleMenu('mainMenu')" aria-label="القائمة">⋮</button>
+      <div id="mainMenu" class="menu hidden">
+        <button onclick="newGroup(false)">👥 مجموعة جديدة</button>
+        <button onclick="newGroup(true)">🌐 مجتمع جديد</button>
+        <button onclick="broadcast()">📣 قائمة رسائل جماعية</button>
+        <button onclick="openChat('channel','📢 قناة الحطامي')">📢 قناة الحطامي</button>
+        <button onclick="showTab('status')">⭕ الحالة</button>
+        <button onclick="showTab('shorts')">🎬 فيديوهات قصيرة</button>
+        <button onclick="starred()">⭐ مميزة بنجمة</button>
+        <button onclick="markAllRead()">✔✔ قراءة الكل</button>
+        <button onclick="events()">🎉 مناسبات</button>
+        <button onclick="linkedDevices()">💻 أجهزة مرتبطة</button>
+        <button onclick="nearby()">📷 محادثة قريب (باركود)</button>
+        <button onclick="translateBox()">🌐 ترجمة فورية</button>
+        <button onclick="toggleAirplane()" id="airplaneBtn">✈️ وضع الطيران</button>
+        <button onclick="openSettings()">⚙️ الإعدادات</button>
+        <button onclick="logout()">🔄 تبديل حساب / خروج</button>
+      </div></div>
+    <input id="search" class="hidden" placeholder="ابحث بالاسم أو اسم المستخدم أو رقم الجوال" oninput="loadChats()">
+    <div id="panel" class="card hidden"></div>
+    <div id="settings" class="card hidden"></div>
+    <div id="chats"></div>
     <p class="muted">إذا القائمة فاضية، أنت أول المسجلين. ابعث الرابط لأمك وأصحابك يسجلون.</p>
+  </section>
+
+  <section id="statusSec" class="hidden">
+    <h3>⭕ الحالة</h3>
+    <div class="card">
+      <textarea id="statusText" placeholder="اكتب حالة، أو سؤال تصويت"></textarea>
+      <div class="row">
+        <select id="statusDays"><option value="1">يوم</option><option value="2">يومان</option><option value="7">أسبوع</option></select>
+        <button class="small" onclick="postStatus('text')">نشر كلام</button>
+        <button class="small ghost" onclick="postStatusPoll()">📊 تصويت</button>
+      </div>
+      <div class="row">
+        <button class="small ghost" onclick="pickFile('statusImage')">🖼️ صورة</button>
+        <button class="small ghost" onclick="pickFile('statusVideo')">🎥 فيديو</button>
+      </div>
+    </div>
+    <div id="statusList"></div>
+  </section>
+
+  <section id="shortsSec" class="hidden">
+    <h3>🎬 فيديوهات قصيرة</h3>
+    <div class="card">
+      <input id="shortCaption" placeholder="وصف الفيديو">
+      <button onclick="pickFile('short')">⬆️ ارفع فيديو قصيراً (ثوانٍ قليلة)</button>
+      <p class="muted">التجربة المجانية تقبل فيديو صغيراً فقط.</p>
+    </div>
+    <div id="shortsList"></div>
   </section>
 
   <section id="chat" class="hidden">
     <div class="chatbar">
-      <button class="ghost" onclick="backHome()" aria-label="رجوع">→</button>
+      <button class="ghost" onclick="backHome()">→</button>
       <div class="who"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
-      <button onclick="toggleCallMenu()" aria-label="اتصال">📞 ▾</button>
-      <div id="callMenu" class="callmenu hidden">
+      <button class="ghost" onclick="translateBox()" aria-label="ترجمة">🌐</button>
+      <button id="callBtn" onclick="toggleMenu('callMenu')">📞 ▾</button>
+      <button class="ghost" onclick="toggleMenu('chatMenu')">⋮</button>
+      <div id="callMenu" class="menu hidden">
         <button onclick="startCall('audio')">📞 مكالمة صوتية</button>
         <button onclick="startCall('video')">🎥 مكالمة فيديو</button>
       </div>
+      <div id="chatMenu" class="menu hidden"></div>
     </div>
-    <div id="msgs"></div>
-    <div class="row"><input id="body" placeholder="اكتب رسالتك" oninput="typing()">
-      <button onclick="sendMsg()">إرسال</button></div>
+    <input id="chatSearch" class="hidden" placeholder="ابحث داخل المحادثة" oninput="loadMsgs()">
+    <div id="replyBar" class="card hidden"></div>
+    <div id="msgs" class="bg1"></div>
+    <div id="picker" class="card hidden"></div>
+    <div id="msgActions" class="card hidden"></div>
+    <div class="row">
+      <button class="ghost" onclick="emojiPicker()">😊</button>
+      <button class="ghost" onclick="attachMenu()">📎</button>
+      <input id="body" placeholder="اكتب رسالتك" oninput="typing()">
+      <button class="ghost" id="micBtn" onclick="voiceMsg()">🎤</button>
+      <button onclick="sendMsg()">إرسال</button>
+    </div>
+    <div class="row">
+      <button class="small ghost" id="burnBtn" onclick="toggleBurn()">🔥 تختفي بعد القراءة: لا</button>
+      <button class="small ghost" onclick="scheduleMsg()">⏰ جدولة</button>
+      <button class="small ghost" onclick="pollMsg()">📊 استطلاع</button>
+    </div>
   </section>
 </main>
+
+<nav id="tabs" class="tabs hidden">
+  <button id="tab-chats" onclick="showTab('chats')">💬 المحادثات</button>
+  <button id="tab-status" onclick="showTab('status')">⭕ الحالة</button>
+  <button id="tab-shorts" onclick="showTab('shorts')">🎬 قصيرة</button>
+  <button onclick="openChat('channel','📢 قناة الحطامي')">📢 القناة</button>
+  <button onclick="showTab('chats');openSettings()">⚙️ الإعدادات</button>
+</nav>
+<input type="file" id="fileInput" class="hidden">
 
 <div id="callOverlay" class="hidden">
   <h2 id="callTitle" style="color:#d4af37;margin:0"></h2>
   <div class="muted" id="callState"></div>
   <video id="remoteVideo" autoplay playsinline></video>
+  <div class="tiles" id="remoteTiles"></div>
+  <audio id="remoteAudio" autoplay></audio>
+  <div class="diag" id="callDiag"></div>
   <video id="localVideo" autoplay playsinline muted></video>
   <div class="callbtns" id="incomingBtns">
     <button class="ok" onclick="answerCall(true)">✅ قبول</button>
@@ -95,17 +196,24 @@
   </div>
   <div class="callbtns hidden" id="inCallBtns">
     <button class="ghost" id="muteBtn" onclick="toggleMute()">🔇 كتم</button>
+    <button class="ghost" onclick="playRemote(true)">🔊 مكبر الصوت</button>
     <button class="ghost hidden" id="camBtn" onclick="toggleCam()">📷 الكاميرا</button>
     <button class="danger" onclick="endCall()">📴 إنهاء</button>
   </div>
 </div>
 
 <script>
-let token=localStorage.getItem('hatami_token')||'', me=null, other=null, mode='login', timer=null;
+let token=localStorage.getItem('hatami_token')||'', me=null, chat=null, mode='login',
+  timer=null, replyTo=0, burnMode=false, burnCache={}, chatsCache=[];
 const $=id=>document.getElementById(id);
+const esc=s=>{const d=document.createElement('div');d.textContent=s??'';return d.innerHTML;};
 async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{'Content-Type':'application/json',
   ...(token?{Authorization:'Bearer '+token}:{})}});const d=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(d.error||'حدث خطأ');return d;}
+const post=(p,body)=>api(p,{method:'POST',body:JSON.stringify(body||{})});
+const timeStr=t=>new Date(t).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'});
+
+/* ---------- auth ---------- */
 function togglePw(){const p=$('password');p.type=p.type==='password'?'text':'password';}
 function switchMode(){mode=mode==='login'?'register':'login';
   $('regFields').classList.toggle('hidden',mode==='login');
@@ -115,115 +223,716 @@ function switchMode(){mode=mode==='login'?'register':'login';
   $('switchBtn').textContent=mode==='login'?'عندي حساب جديد؟ إنشاء حساب':'عندي حساب، تسجيل الدخول';}
 async function submitAuth(){$('err').textContent='';try{
   const d=mode==='login'
-    ?await api('/api/login',{method:'POST',body:JSON.stringify({identifier:$('identifier').value,password:$('password').value})})
-    :await api('/api/register',{method:'POST',body:JSON.stringify({name:$('name').value,phone:$('phone').value,
-        email:$('email').value,username:$('username').value,password:$('password').value})});
-  token=d.token;localStorage.setItem('hatami_token',token);me=d.user;showHome();
+    ?await post('/api/login',{identifier:$('identifier').value,password:$('password').value,pin:$('pin').value||undefined})
+    :await post('/api/register',{name:$('name').value,phone:$('phone').value,
+        email:$('email').value,username:$('username').value,password:$('password').value});
+  if(d.need_pin){$('pin').classList.remove('hidden');
+    $('err').textContent='اكتب الرقم السري (التحقق بخطوتين) واضغط دخول';return;}
+  token=d.token;localStorage.setItem('hatami_token',token);me=d.user;
+  if(d.recovery_code)alert('رمز الاستعادة: '+d.recovery_code+'\nاحفظه عندك، به تستعيد كلمة المرور. لا ترسله لأحد.');
+  showTab('chats');
 }catch(e){$('err').textContent=e.message;}}
-function show(id){['auth','home','chat'].forEach(x=>$(x).classList.toggle('hidden',x!==id));}
-async function showHome(){show('home');$('meName').textContent=me.name;await loadUsers();
-  clearInterval(timer);timer=setInterval(loadUsers,5000);startCallPoll();}
-async function loadUsers(){try{const d=await api('/api/users');
-  $('users').innerHTML=d.users.map(u=>`<div class="user" onclick="openChat(${u.id},'${u.name.replace(/'/g,'')}')">
-    <span><span class="dot ${u.online?'on':''}"></span>${u.name}
-    <small class="muted">${u.online?'متصل الآن':'غير متصل'}</small></span>
-    ${u.unread?`<span class="badge">${u.unread}</span>`:''}</div>`).join('')||'<p class="muted">لا أحد بعد</p>';
-}catch(e){logout();}}
-async function openChat(id,name){other={id,name};show('chat');$('chatName').textContent=name;
-  await loadMsgs();clearInterval(timer);timer=setInterval(loadMsgs,3000);}
-async function loadMsgs(){if(!other)return;try{const d=await api('/api/messages?with='+other.id);
-  $('chatStatus').textContent=d.typing?'يكتب الآن…':(d.with.online?'متصل الآن':'غير متصل');
-  $('msgs').innerHTML=d.messages.map(m=>`<div class="m ${m.from===me.id?'me':''}">${escapeHtml(m.body)}
-    <small>${new Date(m.created).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'})}
-    ${m.from===me.id?(m.read?' ✓✓':' ✓'):''}</small></div>`).join('');
-  window.scrollTo(0,document.body.scrollHeight);}catch(e){}}
-function escapeHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
-let lastTyping=0;
-function typing(){if(Date.now()-lastTyping>2500){lastTyping=Date.now();
-  api('/api/typing',{method:'POST',body:JSON.stringify({to:other.id})}).catch(()=>{});}}
-async function sendMsg(){const body=$('body').value.trim();if(!body)return;$('body').value='';
-  await api('/api/messages',{method:'POST',body:JSON.stringify({to:other.id,body})});loadMsgs();}
-$('body').addEventListener('keydown',e=>{if(e.key==='Enter')sendMsg();});
-function backHome(){other=null;showHome();}
-function logout(){token='';localStorage.removeItem('hatami_token');clearInterval(timer);
-  clearInterval(callTimer);cleanupCall();show('auth');}
+async function resetPassword(){
+  const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم');if(!identifier)return;
+  const recovery=prompt('رمز الاستعادة (10 أرقام)');if(!recovery)return;
+  const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
+  try{const d=await post('/api/reset-password',{identifier,recovery,password});
+    token=d.token;localStorage.setItem('hatami_token',token);me=d.user;showTab('chats');
+    alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
+function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_token');
+  clearInterval(timer);clearInterval(callTimer);callTimer=null;cleanupCall();
+  $('tabs').classList.add('hidden');show('auth');}
+function show(id){['auth','home','chat','statusSec','shortsSec'].forEach(x=>
+  $(x).classList.toggle('hidden',x!==id));}
+function showTab(tab){
+  $('tabs').classList.remove('hidden');
+  ['chats','status','shorts'].forEach(t=>{const el=$('tab-'+t);
+    if(el)el.classList.toggle('on',t===tab);});
+  clearInterval(timer);
+  if(tab==='chats'){show('home');$('meName').textContent=me?me.name:'';
+    loadChats();timer=setInterval(loadChats,5000);}
+  if(tab==='status'){show('statusSec');loadStatus();timer=setInterval(loadStatus,8000);}
+  if(tab==='shorts'){show('shortsSec');loadShorts();}
+  startCallPoll();
+}
+function toggleMenu(id){const el=$(id);const was=el.classList.contains('hidden');
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  if(was)el.classList.remove('hidden');}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.menu')&&!e.target.closest('button'))
+    document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));});
+function toggleSearch(){$('search').classList.toggle('hidden');$('search').focus();}
+function panel(html){const p=$('panel');p.innerHTML=html;p.classList.remove('hidden');
+  p.scrollIntoView({behavior:'smooth'});}
+function closePanel(){$('panel').classList.add('hidden');}
 
-/* ---------- WebRTC voice/video calls ---------- */
-const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
-  {urls:'stun:stun1.l.google.com:19302'}]};
-let pc=null,localStream=null,call=null,callTimer=null,signalSince=0,pendingIce=[];
-function toggleCallMenu(){$('callMenu').classList.toggle('hidden');}
+/* ---------- chats list ---------- */
+async function loadChats(){try{
+  const d=await api('/api/chats');chatsCache=d.chats;
+  $('airplaneBanner').classList.toggle('hidden',!d.airplane);
+  $('airplaneBtn').textContent=d.airplane?'✈️ إطفاء وضع الطيران':'✈️ وضع الطيران';
+  checkNewMessages(d.chats);
+  const q=($('search').value||'').trim().toLowerCase();
+  const list=d.chats.filter(c=>!q||c.name.toLowerCase().includes(q)||
+    (c.user&&(c.user.username||'').includes(q)||(c.user.phone||'').includes(q)));
+  const render=c=>`<div class="user" onclick="openChat('${c.key}','${esc(c.name).replace(/'/g,'')}')">
+    <span>${c.user?`<span class="dot ${c.user.online?'on':''}"></span>`:''}
+    ${c.pinned?'📌 ':''}${esc(c.name)}
+    <small class="muted">${c.user?(c.user.online?'متصل الآن':'غير متصل'):''}
+    ${c.last?esc(c.last.body.slice(0,40)):''}</small></span>
+    <span>${c.muted?'🔇':''}${c.unread&&!c.muted?`<span class="badge">${c.unread}</span>`:''}</span></div>`;
+  const active=list.filter(c=>!c.archived), arch=list.filter(c=>c.archived);
+  $('chats').innerHTML=active.map(render).join('')+
+    (arch.length?`<h4>🗄️ المؤرشفة</h4>`+arch.map(render).join(''):'')||
+    '<p class="muted">لا أحد بعد</p>';
+}catch(e){if(token)logout();}}
+async function markAllRead(){await post('/api/mark-all-read');loadChats();}
+async function toggleAirplane(){
+  const d=await api('/api/me');
+  await post('/api/airplane',{on:!d.user.airplane});
+  alert(d.user.airplane?'أُطفئ وضع الطيران ✅':'وضع الطيران شغال ✈️ لا إرسال ولا استقبال حتى تطفئه');
+  loadChats();}
+async function newGroup(community){
+  const d=await api('/api/users');
+  const name=prompt(community?'اسم المجتمع':'اسم المجموعة');if(!name)return;
+  panel(`<h3>${community?'🌐 مجتمع':'👥 مجموعة'}: ${esc(name)}</h3>
+    ${d.users.map(u=>`<label style="display:block;padding:8px">
+      <input type="checkbox" class="gm" value="${u.id}" style="width:auto"> ${esc(u.name)}</label>`).join('')}
+    <button onclick="createGroup('${esc(name).replace(/'/g,'')}',${community})">إنشاء</button>
+    <button class="ghost" onclick="closePanel()">إلغاء</button>`);}
+async function createGroup(name,community){
+  const members=[...document.querySelectorAll('.gm:checked')].map(x=>+x.value);
+  const d=await post('/api/groups',{name,members,community});
+  closePanel();openChat('g'+d.group.id,(community?'🌐 ':'👥 ')+name);}
+async function broadcast(){
+  const d=await api('/api/users');
+  panel(`<h3>📣 قائمة رسائل جماعية</h3>
+    ${d.users.map(u=>`<label style="display:block;padding:8px">
+      <input type="checkbox" class="bc" value="${u.id}" style="width:auto"> ${esc(u.name)}</label>`).join('')}
+    <textarea id="bcText" placeholder="الرسالة"></textarea>
+    <button onclick="sendBroadcast()">إرسال للكل</button>
+    <button class="ghost" onclick="closePanel()">إلغاء</button>`);}
+async function sendBroadcast(){
+  const user_ids=[...document.querySelectorAll('.bc:checked')].map(x=>+x.value);
+  try{const d=await post('/api/broadcast',{user_ids,body:$('bcText').value});
+    alert('وصلت إلى '+d.sent+' ✅');closePanel();loadChats();}catch(e){alert(e.message);}}
+async function starred(){
+  const d=await api('/api/starred');
+  panel('<h3>⭐ مميزة بنجمة</h3>'+(d.messages.map(m=>
+    `<div class="card">${esc(m.body)}<small class="muted"> ${esc(m.from_name)} ${timeStr(m.created)}</small></div>`).join('')
+    ||'<p class="muted">لا شيء بعد</p>')+'<button class="ghost" onclick="closePanel()">إغلاق</button>');}
+async function events(){
+  const d=await api('/api/events');
+  panel('<h3>🎉 مناسبات</h3>'+d.events.map(e=>
+    `<div class="card"><b>${esc(e.title)}</b> ${esc(e.when)}<small class="muted"> من ${esc(e.from_name)}</small></div>`).join('')+
+    `<input id="evTitle" placeholder="عنوان المناسبة"><input id="evWhen" placeholder="متى؟ مثال: الجمعة 8 مساءً">
+     <button onclick="addEvent()">إضافة مناسبة</button>
+     <button class="ghost" onclick="closePanel()">إغلاق</button>`);}
+async function addEvent(){await post('/api/events',{title:$('evTitle').value,when:$('evWhen').value});events();}
+async function linkedDevices(){
+  const d=await api('/api/sessions');
+  panel(`<h3>💻 أجهزة مرتبطة</h3><p>عدد جلسات دخولك: ${d.count}</p>
+    <button onclick="post('/api/logout-others').then(()=>{alert('تم إخراج الأجهزة الثانية ✅');closePanel();})">إخراج كل الأجهزة الثانية</button>
+    <button class="ghost" onclick="closePanel()">إغلاق</button>`);}
+function nearby(){
+  const code=me.username?('@'+me.username):String(me.id);
+  panel(`<h3>📷 محادثة قريب</h3>
+    <p>كودك: <b style="font-size:22px">${esc(code)}</b></p>
+    <p class="muted">صاحبك يلصق كودك هنا، أو يمسح باركود رابط التطبيق بكاميرا جواله ثم يسجل ويلصق الكود. لا بلوتوث ولا واي فاي مباشر.</p>
+    <input id="nearCode" placeholder="الصق كود صاحبك، مثال @yaser">
+    <button onclick="nearbyOpen()">فتح المحادثة</button>
+    <button class="ghost" onclick="closePanel()">إغلاق</button>`);}
+async function nearbyOpen(){
+  const code=$('nearCode').value.trim().replace(/^@/,'');
+  const d=await api('/api/users?q='+encodeURIComponent(code));
+  const u=d.users.find(x=>x.username===code.toLowerCase())||d.users[0];
+  if(!u)return alert('ما وجدت هذا الكود');
+  closePanel();openChat('u'+u.id,u.name);}
+function translateBox(){
+  const inChat=!$('chat').classList.contains('hidden');
+  const html=`<h3>🌐 ترجمة فورية</h3>
+    <textarea id="trText" placeholder="اكتب أو الصق الكلام"></textarea>
+    <div class="row"><button class="small" onclick="doTranslate('ar')">إلى العربية</button>
+    <button class="small" onclick="doTranslate('en')">إلى الإنجليزية</button>
+    <button class="small ghost" onclick="voiceTranslate()">🎤 بالصوت</button></div>
+    <p id="trOut" style="font-size:18px"></p>
+    ${inChat?'<button class="ghost" onclick="useTranslated()">استخدمها في الرسالة</button>':''}`;
+  if(inChat){const p=$('picker');p.innerHTML=html;p.classList.remove('hidden');}
+  else panel(html+'<button class="ghost" onclick="closePanel()">إغلاق</button>');}
+async function doTranslate(to){
+  $('trOut').textContent='جارٍ الترجمة…';
+  try{const d=await post('/api/translate',{text:$('trText').value,to});
+    $('trOut').textContent=d.translated;}catch(e){$('trOut').textContent=e.message;}}
+function useTranslated(){$('body').value=$('trOut').textContent;$('picker').classList.add('hidden');}
+function voiceTranslate(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return alert('التعرف على الصوت ما يدعمه هذا المتصفح، اكتب الكلام');
+  const r=new SR();r.lang='ar-SA';r.onresult=e=>{$('trText').value=e.results[0][0].transcript;};
+  r.onerror=()=>alert('ما سمعت الكلام، حاول مرة ثانية');r.start();
+  $('trOut').textContent='تكلم الآن…';}
+
+/* ---------- settings ---------- */
+async function openSettings(){
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  const d=await api('/api/me');const u=d.user;me={...me,...u};
+  const s=$('settings');s.classList.remove('hidden');
+  s.innerHTML=`<h3>⚙️ الإعدادات</h3>
+    <p class="muted">حسابي: ${esc(u.name)}${u.username?' (@'+esc(u.username)+')':''}
+      ${u.phone?' | '+esc(u.phone):''}${u.email?' | '+esc(u.email):''}</p>
+    <div style="font-size:44px;text-align:center">${u.avatar&&u.avatar.length<10?esc(u.avatar):'✦'}</div>
+    <div class="row"><button class="small ghost" onclick="setAvatar('✦ الحطامي')">✦ شعار الحطامي</button>
+    <button class="small ghost" onclick="pickFile('avatar')">🖼️ صورة من المعرض</button></div>
+    <div class="stickers">${['🦁','🌙','⭐','🌴','☕','🦅','🌹','⚔️'].map(e=>
+      `<button onclick="setAvatar('${e}')">${e}</button>`).join('')}</div>
+    <input id="setName" value="${esc(u.name)}" placeholder="الاسم">
+    <input id="setUsername" value="${esc(u.username||'')}" placeholder="اسم المستخدم">
+    <input id="setPhone" value="${esc(u.phone||'')}" placeholder="رقم الجوال">
+    <input id="setEmail" value="${esc(u.email||'')}" placeholder="البريد">
+    <button onclick="saveProfile()">حفظ الحساب</button>
+    <button class="ghost" onclick="enableNotifications()">🔔 تفعيل إشعارات المتصفح</button>
+    <button class="ghost" onclick="testDevices()">🎤 اختبار الميكروفون والكاميرا</button>
+    <video id="testVideo" autoplay playsinline muted class="hidden" style="width:100%;max-width:320px;border-radius:14px"></video>
+    <p class="muted" id="testResult"></p>
+    <button class="ghost" onclick="changePassword()">🔑 تغيير كلمة المرور بكود</button>
+    <button class="ghost" onclick="setPin(${u.has_pin})">${u.has_pin?'🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 تفعيل التحقق بخطوتين'}</button>
+    <button class="ghost" onclick="toggleTheme()">${u.theme==='light'?'🌙 وضع الليل':'☀️ وضع النهار'}</button>
+    <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
+    <p class="muted">الإشعار يوصلك والتطبيق مفتوح. والتطبيق مسكر يحتاج Push حقيقي لاحقاً.
+      الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
+    <button onclick="logout()">تسجيل الخروج</button>
+    <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
+  s.scrollIntoView({behavior:'smooth'});}
+async function saveProfile(){
+  try{const d=await post('/api/profile',{name:$('setName').value,
+    username:$('setUsername').value,phone:$('setPhone').value,email:$('setEmail').value});
+    me={...me,...d.user};$('meName').textContent=me.name;alert('تم الحفظ ✅');openSettings();
+  }catch(e){alert(e.message);}}
+async function setAvatar(a){await post('/api/profile',{avatar:a});openSettings();}
+async function toggleTheme(){
+  const light=!document.body.classList.contains('light');
+  document.body.classList.toggle('light',light);
+  await post('/api/profile',{theme:light?'light':'dark'});openSettings();}
+async function toggleHideSeen(cur){
+  await post('/api/profile',{hide_last_seen:!cur});openSettings();}
+async function changePassword(){
+  const d=await post('/api/password-code');
+  const code=prompt('كود التأكيد التجريبي: '+d.code+'\nاكتبه هنا (صالح 10 دقائق)');
+  if(!code)return;
+  const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
+  try{await post('/api/change-password',{code,password});
+    alert('تم تغيير كلمة المرور، وانتهت جلسات الأجهزة الثانية ✅');}
+  catch(e){alert(e.message);}}
+async function setPin(has){
+  const password=prompt('كلمة مرورك للتأكيد');if(!password)return;
+  let pin='';
+  if(has&&confirm('إطفاء التحقق بخطوتين؟ اضغط إلغاء للتغيير'))pin='';
+  else{pin=prompt('الرقم السري الجديد 6 أرقام');if(!pin)return;
+    if(pin!==prompt('اكتبه مرة ثانية للتأكيد'))return alert('الرقمان ما تطابقا');}
+  try{const d=await post('/api/pin',{password,pin});
+    alert(d.has_pin?'تم تفعيل التحقق بخطوتين ✅':'تم إطفاء التحقق بخطوتين');openSettings();}
+  catch(e){alert(e.message);}}
+let testStream=null;
+async function testDevices(){const r=$('testResult');r.textContent='جارٍ الاختبار… اسمح بالميكروفون والكاميرا';
+  try{if(testStream)testStream.getTracks().forEach(t=>t.stop());
+    testStream=await navigator.mediaDevices.getUserMedia({audio:true,video:{facingMode:'user'}});
+    $('testVideo').srcObject=testStream;$('testVideo').classList.remove('hidden');
+    const a=testStream.getAudioTracks()[0],v=testStream.getVideoTracks()[0];
+    r.textContent='✅ الميكروفون: '+(a?a.label||'شغال':'غير موجود')+' | الكاميرا: '+(v?v.label||'شغالة':'غير موجودة');
+    setTimeout(()=>{if(testStream)testStream.getTracks().forEach(t=>t.stop());
+      $('testVideo').classList.add('hidden');},8000);
+  }catch(e){r.textContent='❌ اسمح بالميكروفون والكاميرا من إعدادات المتصفح/التطبيق وحاول مرة ثانية.';}}
+
+/* ---------- notifications ---------- */
+let audioCtx=null;
+function beep(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.frequency.value=880;g.gain.setValueAtTime(.18,audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.7);
+  o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.7);}catch(e){}}
+function notify(title,body){beep();if(navigator.vibrate)navigator.vibrate([200,100,200]);
+  document.title='🔔 '+title+' — دردشة الحطامي';
+  if('Notification' in window&&Notification.permission==='granted'){
+    try{new Notification(title,{body,tag:'alhatami'});}catch(e){}}}
+async function enableNotifications(){
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  if(!('Notification' in window))return alert('المتصفح ما يدعم إشعارات النظام، صوت التنبيه والاهتزاز شغالان والتطبيق مفتوح');
+  const p=await Notification.requestPermission();
+  alert(p==='granted'?'تم تفعيل الإشعارات ✅ والتطبيق مفتوح. والتطبيق مسكر يحتاج Push حقيقي لاحقاً.'
+    :'ما سمحت بالإشعارات. صوت التنبيه والاهتزاز يشتغلان والتطبيق مفتوح.');}
+let knownUnread={},firstLoad=true;
+function checkNewMessages(chats){let total=0;
+  for(const c of chats){total+=c.unread||0;
+    if(!firstLoad&&(c.unread||0)>(knownUnread[c.key]||0)&&!c.muted&&
+       (!chat||chat.key!==c.key))
+      notify('رسالة جديدة: '+c.name,'افتح دردشة الحطامي للرد');}
+  knownUnread={};chats.forEach(c=>knownUnread[c.key]=c.unread||0);firstLoad=false;
+  if(!total)document.title='دردشة الحطامي';}
+
+/* ---------- status ---------- */
+async function loadStatus(){try{
+  const d=await api('/api/status');
+  $('statusList').innerHTML=d.statuses.map(s=>`<div class="card">
+    <div class="row"><div class="status-ring">${s.kind==='image'?'🖼️':s.kind==='video'?'🎥':s.kind==='poll'?'📊':'💬'}</div>
+    <div><b>${esc(s.from_name)}</b><div class="muted">${timeStr(s.created)} —
+      تختفي بعد ${Math.max(1,Math.round((s.expires-Date.now())/3600000))} ساعة</div></div></div>
+    ${s.kind==='image'?`<img src="${s.data.url}" style="max-width:100%;border-radius:12px">`:''}
+    ${s.kind==='video'?`<video src="${s.data.url}" controls playsinline style="max-width:100%;border-radius:12px"></video>`:''}
+    <p style="font-size:19px">${esc(s.body)}</p>
+    ${s.kind==='poll'?(s.data.options||[]).map((o,i)=>{
+      const votes=Object.values(s.votes||{}).filter(v=>v===i).length;
+      return `<button class="ghost" onclick="voteStatus(${s.id},${i})">${esc(o)} — ${votes}</button>`;}).join(''):''}
+    ${s.mine?`<button class="small danger" onclick="post('/api/status/delete',{id:${s.id}}).then(loadStatus)">حذف حالتي</button>`:''}
+    </div>`).join('')||'<p class="muted">لا حالات بعد</p>';
+}catch(e){}}
+async function postStatus(kind,data){
+  try{await post('/api/status',{kind,body:$('statusText').value,
+    days:+$('statusDays').value,data:data||{}});
+    $('statusText').value='';loadStatus();alert('نُشرت الحالة ✅');}
+  catch(e){alert(e.message);}}
+async function postStatusPoll(){
+  const q=$('statusText').value.trim();if(!q)return alert('اكتب سؤال التصويت');
+  const opts=prompt('الخيارات مفصولة بفاصلة، مثال: نعم، لا');if(!opts)return;
+  postStatus('poll',{options:opts.split(/[,،]/).map(x=>x.trim()).filter(Boolean)});}
+async function voteStatus(id,choice){await post('/api/status/vote',{id,choice});loadStatus();}
+
+/* ---------- shorts ---------- */
+async function loadShorts(){try{
+  const d=await api('/api/shorts');
+  $('shortsList').innerHTML=d.shorts.map(s=>`<div class="card">
+    <b>${esc(s.from_name)}</b> <span class="muted">${timeStr(s.created)}</span>
+    <video class="shortvid" src="${s.data.url}" controls playsinline loop></video>
+    <p>${esc(s.body)}</p>
+    <div class="row"><button class="small ${s.liked?'':'ghost'}" onclick="likeShort(${s.id})">
+      ${s.liked?'❤️':'🤍'} ${s.likes_count}</button></div>
+    ${(s.comments||[]).map(c=>`<p><b>${esc(c.from_name)}:</b> ${esc(c.body)}</p>`).join('')}
+    <div class="row"><input id="sc-${s.id}" placeholder="تعليق">
+      <button class="small" onclick="commentShort(${s.id})">تعليق</button></div>
+    </div>`).join('')||'<p class="muted">لا فيديوهات بعد، ارفع أول فيديو</p>';
+}catch(e){}}
+async function likeShort(id){await post('/api/shorts/like',{id});loadShorts();}
+async function commentShort(id){
+  await post('/api/shorts/comment',{id,body:$('sc-'+id).value});loadShorts();}
+
+/* ---------- files / media ---------- */
+let filePurpose='';
+function pickFile(purpose){filePurpose=purpose;const f=$('fileInput');
+  f.accept=purpose.includes('Video')||purpose==='short'?'video/*':
+    purpose.includes('Image')||purpose==='avatar'?'image/*':'*/*';
+  f.click();}
+function readAsDataURL(file){return new Promise((res,rej)=>{
+  const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});}
+async function compressImage(file,max=900){
+  const url=await readAsDataURL(file);
+  return new Promise(res=>{const img=new Image();
+    img.onload=()=>{const scale=Math.min(1,max/Math.max(img.width,img.height));
+      const c=document.createElement('canvas');
+      c.width=img.width*scale;c.height=img.height*scale;
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      res(c.toDataURL('image/jpeg',.72));};
+    img.onerror=()=>res(url);img.src=url;});}
+$('fileInput').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+    if(filePurpose==='avatar'){await post('/api/profile',{avatar:await compressImage(file,300)});openSettings();}
+    else if(filePurpose==='statusImage')postStatus('image',{url:await compressImage(file)});
+    else if(filePurpose==='statusVideo'){
+      if(file.size>4000000)return alert('الفيديو كبير، جرّب أقصر');
+      postStatus('video',{url:await readAsDataURL(file)});}
+    else if(filePurpose==='short'){
+      if(file.size>4000000)return alert('الفيديو كبير على التجربة، جرّب ثوانٍ قليلة');
+      await post('/api/shorts',{body:$('shortCaption').value,data:{url:await readAsDataURL(file)}});
+      $('shortCaption').value='';loadShorts();alert('نُشر الفيديو ✅');}
+    else if(filePurpose==='chatImage')
+      sendKind('image','🖼️ صورة',{url:await compressImage(file),name:file.name});
+    else if(filePurpose==='chatVideo'){
+      if(file.size>4000000)return alert('الفيديو كبير، جرّب أقصر');
+      sendKind('video','🎥 فيديو',{url:await readAsDataURL(file),name:file.name});}
+    else if(filePurpose==='chatFile'){
+      if(file.size>2000000)return alert('الملف كبير على التجربة (2MB تقريباً)');
+      sendKind('file','📎 '+file.name,{url:await readAsDataURL(file),name:file.name});}
+  }catch(err){alert(err.message);}});
+
+/* ---------- chat ---------- */
+async function openChat(key,name){
+  chat={key,name};burnCache={};replyTo=0;burnMode=false;updateBurnBtn();
+  show('chat');$('tabs').classList.remove('hidden');
+  $('chatName').textContent=name;
+  $('callBtn').classList.toggle('hidden',key==='channel'||key==='self');
+  buildChatMenu();
+  await loadMsgs();
+  clearInterval(timer);
+  timer=setInterval(()=>{loadMsgs();
+    api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},3000);}
+function backHome(){chat=null;showTab('chats');}
+function chatInfo(){return chatsCache.find(c=>c.key===(chat&&chat.key))||{};}
+function buildChatMenu(){
+  const c=chatInfo();
+  $('chatMenu').innerHTML=`
+    <button onclick="toggleChatSearch()">🔍 بحث داخل المحادثة</button>
+    <button onclick="chatState({pinned:${c.pinned?0:1}})">📌 ${c.pinned?'إلغاء التثبيت':'تثبيت المحادثة'}</button>
+    <button onclick="chatState({archived:${c.archived?0:1}})">🗄️ ${c.archived?'إلغاء الأرشفة':'أرشفة'}</button>
+    <button onclick="chatState({muted:${c.muted?0:1}})">🔇 ${c.muted?'إلغاء الكتم':'كتم'}</button>
+    <button onclick="bgPicker()">🎨 خلفية المحادثة</button>
+    <button onclick="disappearing()">⏳ رسائل تختفي بعد يوم</button>
+    ${chat.key==='channel'?`<button onclick="followChannel(${c.following?'false':'true'})">
+      ${c.following?'🔕 إلغاء متابعة القناة':'🔔 متابعة القناة'}</button>`:''}
+    ${chat.key.startsWith('g')?`<button onclick="groupMembers()">👥 أعضاء المجموعة</button>
+      <button onclick="leaveGroup()">🚪 مغادرة المجموعة</button>`:''}
+    ${chat.key.startsWith('u')?`<button onclick="blockUser(${c.blocked?'false':'true'})">
+      ${c.blocked?'✅ فك الحظر':'🚫 حظر'}</button>`:''}
+    <button onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
+    <button onclick="backHome();openSettings()">⚙️ الإعدادات</button>`;}
+async function chatState(patch){
+  await post('/api/chat-state',{key:chat.key,...patch});
+  const d=await api('/api/chats');chatsCache=d.chats;buildChatMenu();
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  alert('تم ✅');}
+function toggleChatSearch(){$('chatSearch').classList.toggle('hidden');
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));}
+function bgPicker(){
+  const p=$('picker');
+  p.innerHTML='<h4>🎨 خلفية المحادثة</h4><div class="stickers">'+
+    [1,2,3,4,5,6,7,8].map(i=>`<button class="bg${i}" onclick="setBg('bg${i}')">خلفية ${i}</button>`).join('')+
+    '</div>';p.classList.remove('hidden');
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));}
+async function setBg(bg){$('msgs').className=bg;$('picker').classList.add('hidden');
+  await post('/api/chat-state',{key:chat.key,background:bg});}
+async function disappearing(){
+  const on=confirm('رسائل هذه المحادثة تختفي بعد يوم؟\nموافق = تفعيل، إلغاء = إطفاء');
+  await chatState({disappearing_h:on?24:0});}
+async function followChannel(follow){
+  const d=await post('/api/channel/follow',{follow});
+  alert(d.following?'تتابع قناة الحطامي ✅':'ألغيت المتابعة');
+  const c=await api('/api/chats');chatsCache=c.chats;buildChatMenu();}
+async function blockUser(block){
+  await post('/api/block',{user_id:+chat.key.slice(1),block});
+  alert(block?'تم الحظر 🚫':'تم فك الحظر ✅');
+  const c=await api('/api/chats');chatsCache=c.chats;buildChatMenu();}
+async function groupMembers(){
+  const d=await api('/api/messages?key='+chat.key);
+  const users=await api('/api/users');
+  const p=$('picker');
+  p.innerHTML='<h4>👥 الأعضاء</h4>'+d.group.member_names.map(n=>`<p>${esc(n)}</p>`).join('')+
+    users.users.filter(u=>!d.group.members.includes(u.id)).map(u=>
+      `<button class="ghost" onclick="addMember(${u.id})">➕ ${esc(u.name)}</button>`).join('')+
+    '<button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
+  p.classList.remove('hidden');
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));}
+async function addMember(id){
+  await post('/api/groups/members',{group_id:+chat.key.slice(1),add:id});
+  alert('أُضيف ✅');groupMembers();}
+async function leaveGroup(){
+  if(!confirm('تغادر المجموعة؟'))return;
+  await post('/api/groups/members',{group_id:+chat.key.slice(1),leave:true});
+  backHome();}
+function renderMsg(m){
+  let inner='';
+  if(m.kind==='image')inner=`<img src="${m.data.url}">`;
+  else if(m.kind==='video')inner=`<video src="${m.data.url}" controls playsinline></video>`;
+  else if(m.kind==='voice')inner=`<audio src="${m.data.url}" controls></audio>`;
+  else if(m.kind==='file')inner=`<a href="${m.data.url}" download="${esc(m.data.name||'file')}" style="color:#d4af37">${esc(m.body)}</a>`;
+  else if(m.kind==='location')inner=`<a target="_blank" rel="noopener noreferrer" style="color:#d4af37"
+      href="https://www.google.com/maps?q=${m.data.lat},${m.data.lng}">📍 ${esc(m.body)}</a>`;
+  else if(m.kind==='sticker')inner=`<div class="sticker">${esc(m.body)}</div>`;
+  else if(m.kind==='poll'){
+    const votes=m.data.votes||{};
+    inner=`<b>📊 ${esc(m.data.question)}</b>`+(m.data.options||[]).map((o,i)=>{
+      const n=Object.values(votes).filter(v=>v===i).length;
+      return `<button class="ghost" onclick="votePoll(${m.id},${i})">${esc(o)} — ${n}</button>`;}).join('');
+  } else inner=esc(m.body).replace(/\n/g,'<br>');
+  const reacts=Object.values(m.reactions||{});
+  return `<div class="m ${m.from===me.id?'me':''}" onclick="msgMenu(${m.id})">
+    ${chat.key.startsWith('g')||chat.key==='channel'?`<b style="color:#d4af37">${esc(m.from_name)}</b><br>`:''}
+    ${m.reply_to?'<small>↩️ رد على رسالة</small>':''}${inner}
+    ${reacts.length?`<div class="react">${reacts.join(' ')}</div>`:''}
+    <small>${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
+    ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰ مجدولة':''}
+    ${m.from===me.id?(m.read?' ✓✓':' ✓'):''}${m.starred?' ⭐':''}</small></div>`;}
+let lastMsgs=[];
+async function loadMsgs(){if(!chat)return;try{
+  const q=$('chatSearch').classList.contains('hidden')?'':$('chatSearch').value;
+  const d=await api('/api/messages?key='+chat.key+(q?'&q='+encodeURIComponent(q):''));
+  $('chatStatus').textContent=d.typing?'يكتب الآن…':
+    d.with?(d.with.online?'متصل الآن':(d.with.last_seen?'آخر ظهور '+timeStr(d.with.last_seen):'غير متصل')):
+    d.group?d.group.members.length+' عضو':
+    chat.key==='channel'?'قناة الحطامي 📢':'';
+  if(d.state&&d.state.background)$('msgs').className=d.state.background;
+  // burn messages stay visible while this screen is open (local cache)
+  d.messages.forEach(m=>{if(m.burn)burnCache[m.id]=m;});
+  const ids=new Set(d.messages.map(m=>m.id));
+  const merged=[...d.messages,
+    ...Object.values(burnCache).filter(m=>!ids.has(m.id))]
+    .sort((a,b)=>a.id-b.id);
+  lastMsgs=merged;
+  $('msgs').innerHTML=merged.map(renderMsg).join('')||
+    '<p class="muted">لا رسائل بعد، ابدأ الكلام</p>';
+}catch(e){}}
+async function votePoll(id,choice){await post('/api/poll/vote',{id,choice});loadMsgs();}
+let lastTyping=0;
+function typing(){if(chat&&Date.now()-lastTyping>2500){lastTyping=Date.now();
+  post('/api/typing',{key:chat.key}).catch(()=>{});}}
+async function sendKind(kind,body,data,extra){
+  try{await post('/api/messages',{key:chat.key,kind,body,data,
+    reply_to:replyTo,burn:burnMode,...(extra||{})});
+    replyTo=0;$('replyBar').classList.add('hidden');loadMsgs();beepSend();
+  }catch(e){alert(e.message);}}
+function beepSend(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+  o.frequency.value=1200;g.gain.setValueAtTime(.06,audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.08);
+  o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.08);}catch(e){}}
+async function sendMsg(){const body=$('body').value.trim();if(!body)return;
+  $('body').value='';await sendKind('text',body,{});}
+$('body').addEventListener('keydown',e=>{if(e.key==='Enter')sendMsg();});
+function toggleBurn(){burnMode=!burnMode;updateBurnBtn();}
+function updateBurnBtn(){$('burnBtn').textContent='🔥 تختفي بعد القراءة: '+(burnMode?'نعم':'لا');}
+async function scheduleMsg(){
+  const mins=prompt('بعد كم دقيقة توصل الرسالة؟ اكتب الرقم');if(!mins)return;
+  const body=$('body').value.trim()||prompt('اكتب الرسالة المجدولة');if(!body)return;
+  $('body').value='';
+  await sendKind('text',body,{},{scheduled_at:Date.now()+ (+mins)*60000});
+  alert('جُدولت ⏰ توصل بعد '+mins+' دقيقة إذا كان السيرفر صاحياً');}
+async function pollMsg(){
+  const q=prompt('سؤال الاستطلاع');if(!q)return;
+  const opts=prompt('الخيارات مفصولة بفاصلة، مثال: نعم، لا');if(!opts)return;
+  await sendKind('poll',q,{question:q,
+    options:opts.split(/[,،]/).map(x=>x.trim()).filter(Boolean)});}
+function emojiPicker(){
+  const emojis='😀😂🥰😍😘😎🤔😴😭😡👍👎👏🙏❤️💔🔥⭐🌙☀️🌹☕🍵⚽🎉🎁📱💻🚗✈️🏠🕌📖✂️👗🧵👑💎🦁🦅🌴🍯🥐🍎🍇⚔️🛡️🎤🎧📷🎥🔔⏰💡✅❌⚠️💯🙌🤝👋💪😇🤲🌟💫🎈'.match(/./gu);
+  const stickers=['الحطامي ✦','يا هلا والله','تمام ✅','إن شاء الله','ما شاء الله','الله يبارك','وحشتنا','سلامتك','مبروك 🎉','شكراً لك','على راسي','أبشر'];
+  const p=$('picker');
+  p.innerHTML='<div class="grid">'+emojis.map(e=>
+    `<button onclick="$('body').value+='${e}';$('body').focus()">${e}</button>`).join('')+
+    '</div><h4>ملصقات عربية</h4><div class="stickers">'+stickers.map(s=>
+    `<button onclick="sendKind('sticker','${s}',{});$('picker').classList.add('hidden')">${s}</button>`).join('')+
+    '</div><button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
+  p.classList.remove('hidden');}
+function attachMenu(){
+  const p=$('picker');
+  p.innerHTML=`<div class="stickers">
+    <button onclick="pickFile('chatImage')">🖼️ صورة</button>
+    <button onclick="pickFile('chatVideo')">🎥 فيديو</button>
+    <button onclick="pickFile('chatFile')">📎 ملف</button>
+    <button onclick="sendLocation()">📍 موقعي</button>
+    <button onclick="sendContact()">👤 جهة اتصال</button>
+    <button onclick="$('picker').classList.add('hidden')">إغلاق</button></div>`;
+  p.classList.remove('hidden');}
+function sendLocation(){
+  if(!navigator.geolocation)return alert('الموقع ما يدعمه هذا المتصفح');
+  navigator.geolocation.getCurrentPosition(p=>{
+    sendKind('location','موقعي الآن',{lat:p.coords.latitude,lng:p.coords.longitude});
+    $('picker').classList.add('hidden');
+  },()=>alert('اسمح بالموقع من المتصفح وحاول مرة ثانية'));}
+async function sendContact(){
+  const d=await api('/api/users');
+  const p=$('picker');
+  p.innerHTML='<h4>👤 أرسل جهة اتصال</h4>'+d.users.map(u=>
+    `<button class="ghost" onclick="sendKind('contact','👤 ${esc(u.name)}${u.username?' (@'+esc(u.username)+')':''}${u.phone?' — '+esc(u.phone):''}',{});$('picker').classList.add('hidden')">${esc(u.name)}</button>`).join('');
+  p.classList.remove('hidden');}
+let recorder=null,recChunks=[];
+async function voiceMsg(){
+  if(recorder&&recorder.state==='recording'){recorder.stop();return;}
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    recorder=new MediaRecorder(stream);recChunks=[];
+    recorder.ondataavailable=e=>recChunks.push(e.data);
+    recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());
+      $('micBtn').textContent='🎤';
+      const blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'});
+      if(blob.size>1500000)return alert('الرسالة الصوتية طويلة، جرّب أقصر');
+      sendKind('voice','🎤 رسالة صوتية',{url:await readAsDataURL(blob)});};
+    recorder.start();$('micBtn').textContent='⏹️ إيقاف';
+  }catch(e){alert('اسمح بالميكروفون عشان تسجل رسالة صوتية');}}
+function msgMenu(id){
+  const m=lastMsgs.find(x=>x.id===id);if(!m)return;
+  const p=$('msgActions');
+  p.innerHTML=`<div class="row" style="flex-wrap:wrap">
+    <button class="small ghost" onclick="reactMsg(${id},'❤️')">❤️</button>
+    <button class="small ghost" onclick="reactMsg(${id},'👍')">👍</button>
+    <button class="small ghost" onclick="replyMsg(${id})">↩️ رد</button>
+    <button class="small ghost" onclick="copyMsg(${id})">📋 نسخ</button>
+    <button class="small ghost" onclick="forwardMsg(${id})">➡️ تحويل</button>
+    <button class="small ghost" onclick="saveMsg(${id})">💾 حفظ عندي</button>
+    <button class="small ghost" onclick="starMsg(${id})">⭐ نجمة</button>
+    <button class="small ghost" onclick="translateMsg(${id})">🌐 ترجمة</button>
+    <button class="small ghost" onclick="readMsg(${id})">🔊 اقرأها بصوت</button>
+    ${m.from===me.id&&m.kind==='text'?`<button class="small ghost" onclick="editMsg(${id})">✏️ تعديل</button>`:''}
+    ${m.from===me.id?`<button class="small danger" onclick="deleteMsg(${id})">🗑️ حذف عند الكل</button>`:''}
+    <button class="small ghost" onclick="$('msgActions').classList.add('hidden')">إغلاق</button></div>
+    <p id="msgTr" class="muted"></p>`;
+  p.classList.remove('hidden');}
+async function reactMsg(id,emoji){await post('/api/message/react',{id,emoji});
+  $('msgActions').classList.add('hidden');loadMsgs();}
+function replyMsg(id){replyTo=id;const m=lastMsgs.find(x=>x.id===id);
+  $('replyBar').innerHTML='↩️ ترد على: '+esc((m.body||'').slice(0,60))+
+    ' <button class="small ghost" onclick="replyTo=0;$(\'replyBar\').classList.add(\'hidden\')">إلغاء</button>';
+  $('replyBar').classList.remove('hidden');$('msgActions').classList.add('hidden');
+  $('body').focus();}
+async function copyMsg(id){const m=lastMsgs.find(x=>x.id===id);
+  try{await navigator.clipboard.writeText(m.body||'');alert('نُسخت 📋');}
+  catch(e){prompt('انسخ الرسالة',m.body||'');}}
+async function forwardMsg(id){
+  const d=await api('/api/chats');
+  const p=$('msgActions');
+  p.innerHTML='<h4>➡️ حوّل إلى</h4>'+d.chats.filter(c=>c.key!=='channel').map(c=>
+    `<button class="ghost" onclick="doForward(${id},'${c.key}')">${esc(c.name)}</button>`).join('');
+  p.classList.remove('hidden');}
+async function doForward(id,key){await post('/api/message/forward',{id,key});
+  $('msgActions').classList.add('hidden');alert('تم التحويل ✅');}
+async function saveMsg(id){await post('/api/message/save',{id});
+  $('msgActions').classList.add('hidden');alert('حُفظت في مراسلة نفسي 💾');}
+async function starMsg(id){await post('/api/message/star',{id});
+  $('msgActions').classList.add('hidden');loadMsgs();}
+async function translateMsg(id){const m=lastMsgs.find(x=>x.id===id);
+  const to=/[\u0600-\u06FF]/.test(m.body||'')?'en':'ar';
+  try{const d=await post('/api/translate',{text:m.body,to});
+    $('msgTr').textContent='🌐 '+d.translated;}catch(e){$('msgTr').textContent=e.message;}}
+function readMsg(id){const m=lastMsgs.find(x=>x.id===id);
+  if(!('speechSynthesis' in window))return alert('قراءة الصوت ما يدعمها هذا المتصفح');
+  const u=new SpeechSynthesisUtterance(m.body||'');
+  u.lang=/[\u0600-\u06FF]/.test(m.body||'')?'ar-SA':'en-US';
+  speechSynthesis.speak(u);}
+async function editMsg(id){const m=lastMsgs.find(x=>x.id===id);
+  const body=prompt('عدّل الرسالة',m.body);if(body==null)return;
+  await post('/api/message/edit',{id,body});
+  $('msgActions').classList.add('hidden');loadMsgs();}
+async function deleteMsg(id){if(!confirm('حذف عند الكل؟'))return;
+  await post('/api/message/delete',{id});
+  $('msgActions').classList.add('hidden');loadMsgs();}
+
+/* ---------- WebRTC calls: 1-1 + group mesh ---------- */
+const ICE={iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'},
+  {urls:'stun:stun2.l.google.com:19302'},
+  {urls:'stun:stun.cloudflare.com:3478'},
+  // TURN عام للتجربة (Open Relay) — قد يتوقف أو يمتلئ، ليس مضموناً للإنتاج
+  {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'}],
+  iceCandidatePoolSize:4};
+let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
 function startCallPoll(){if(callTimer||!token)return;pollCalls();
   callTimer=setInterval(pollCalls,1500);}
 async function pollCalls(){if(!token)return;try{
   const d=await api('/api/call/poll?since='+signalSince);signalSince=d.seq;
-  for(const c of d.calls) await onCallState(c);
-  for(const s of d.signals) await onSignal(s);
+  for(const c of d.calls)await onCallState(c);
+  for(const s of d.signals)await onSignal(s);
 }catch(e){}}
 async function onCallState(c){
-  if(c.to===me.id&&c.status==='ringing'&&!call){
+  if(c.from!==me.id&&c.status==='ringing'&&!call&&!c.accepted.includes(me.id)
+     &&!c.rejected.includes(me.id)){
     call={...c,peerName:c.fromName||'مكالمة واردة',incoming:true};
-    showCall(call.peerName,(c.kind==='video'?'🎥 مكالمة فيديو واردة':'📞 مكالمة صوتية واردة'),true);
+    showCall((c.group_id?'👥 مكالمة جماعية من ':'')+call.peerName,
+      c.kind==='video'?'🎥 مكالمة فيديو واردة':'📞 مكالمة صوتية واردة',true);
+    notify('مكالمة واردة من '+call.peerName,c.kind==='video'?'مكالمة فيديو':'مكالمة صوتية');
   }else if(call&&c.id===call.id){
-    if(c.status==='accepted'&&!call.incoming&&!pc) await makeOffer();
-    if(c.status==='rejected'){$('callState').textContent='رفض المكالمة';setTimeout(cleanupCall,1500);}
-    if(c.status==='ended'){$('callState').textContent='انتهت المكالمة';setTimeout(cleanupCall,1200);}
+    call.accepted=c.accepted;call.participants=c.participants;
+    // mesh: أنا أبدأ العرض لمن قبلوا بعدي، ومن قبلوا قبلي يعرضون عليّ
+    for(const pid of c.accepted){
+      if(pid===me.id||pcs[pid])continue;
+      const iWasFirst=c.accepted.indexOf(me.id)<c.accepted.indexOf(pid);
+      if(iWasFirst&&localStream)await makeOffer(pid);
+    }
+    if(c.status==='rejected'&&!c.group_id){
+      $('callState').textContent='رفض المكالمة';setTimeout(cleanupCall,1500);}
+    if(c.status==='ended'){
+      $('callState').textContent='انتهت المكالمة';setTimeout(cleanupCall,1200);}
   }}
 async function onSignal(s){
   if(!call||s.callId!==call.id)return;
-  if(s.type==='offer'){await ensurePc();await pc.setRemoteDescription(s.data);
-    for(const i of pendingIce)await pc.addIceCandidate(i).catch(()=>{});pendingIce=[];
-    const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
-    await sendSignal('answer',ans);$('callState').textContent='متصل';}
-  else if(s.type==='answer'&&pc){await pc.setRemoteDescription(s.data);
-    for(const i of pendingIce)await pc.addIceCandidate(i).catch(()=>{});pendingIce=[];
-    $('callState').textContent='متصل';}
-  else if(s.type==='ice'){if(pc&&pc.remoteDescription)await pc.addIceCandidate(s.data).catch(()=>{});
-    else pendingIce.push(s.data);}}
-function sendSignal(type,data){return api('/api/call/signal',{method:'POST',
-  body:JSON.stringify({callId:call.id,type,data})});}
+  const pid=s.from;
+  if(s.type==='offer'){await ensurePc(pid);
+    await pcs[pid].setRemoteDescription(s.data);
+    for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
+    pendingIce[pid]=[];
+    const ans=await pcs[pid].createAnswer();
+    await pcs[pid].setLocalDescription(ans);
+    await sendSignal('answer',ans,pid);$('callState').textContent='متصل';}
+  else if(s.type==='answer'&&pcs[pid]){
+    await pcs[pid].setRemoteDescription(s.data);
+    for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
+    pendingIce[pid]=[];$('callState').textContent='متصل';}
+  else if(s.type==='ice'){
+    if(pcs[pid]&&pcs[pid].remoteDescription)
+      await pcs[pid].addIceCandidate(s.data).catch(()=>{});
+    else (pendingIce[pid]=pendingIce[pid]||[]).push(s.data);}}
+function sendSignal(type,data,to){return post('/api/call/signal',
+  {callId:call.id,type,data,to});}
 async function getMedia(kind){
   localStream=await navigator.mediaDevices.getUserMedia(
-    {audio:true,video:kind==='video'?{facingMode:'user'}:false});
+    {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+     video:kind==='video'?{facingMode:'user'}:false});
   $('localVideo').srcObject=localStream;
   $('localVideo').classList.toggle('hidden',kind!=='video');
-  $('remoteVideo').classList.toggle('hidden',kind!=='video');
+  $('remoteVideo').classList.toggle('hidden',kind!=='video'||!!(call&&call.group_id));
   $('camBtn').classList.toggle('hidden',kind!=='video');}
-async function ensurePc(){
-  if(pc)return;pc=new RTCPeerConnection(ICE);
+function diag(t){const d=$('callDiag');if(d)d.textContent=t;}
+async function playRemote(manual){
+  const els=[$('remoteAudio'),$('remoteVideo'),
+    ...document.querySelectorAll('#remoteTiles video')];
+  for(const el of els){el.muted=false;el.volume=1;
+    try{await el.play();}catch(e){if(manual)diag('المتصفح منع الصوت، اضغط مكبر الصوت مرة ثانية');}}
+  if(manual)diag('الصوت على أعلى مستوى 🔊');}
+async function ensurePc(pid){
+  if(pcs[pid])return pcs[pid];
+  const pc=new RTCPeerConnection(ICE);pcs[pid]=pc;
   localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
-  pc.ontrack=e=>{$('remoteVideo').srcObject=e.streams[0];};
-  pc.onicecandidate=e=>{if(e.candidate)sendSignal('ice',e.candidate.toJSON()).catch(()=>{});};}
-async function makeOffer(){await ensurePc();
+  pc.ontrack=e=>{
+    const stream=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);
+    if(call.group_id){
+      let v=document.getElementById('tile-'+pid);
+      if(!v){v=document.createElement('video');
+        v.id='tile-'+pid;v.autoplay=true;v.playsInline=true;
+        $('remoteTiles').appendChild(v);}
+      if(e.track.kind==='video'||!v.srcObject)v.srcObject=stream;
+      if(e.track.kind==='audio')$('remoteAudio').srcObject=stream;
+    }else if(e.track.kind==='audio')$('remoteAudio').srcObject=stream;
+    else $('remoteVideo').srcObject=stream;
+    playRemote(false);
+    diag('وصل '+(e.track.kind==='audio'?'صوت':'فيديو')+' الطرف الثاني');};
+  pc.onicecandidate=e=>{if(e.candidate)
+    sendSignal('ice',e.candidate.toJSON(),pid).catch(()=>{});};
+  pc.oniceconnectionstatechange=()=>{diag('حالة الاتصال: '+pc.iceConnectionState);
+    if(pc.iceConnectionState==='connected'||pc.iceConnectionState==='completed'){
+      $('callState').textContent='متصل ✅';playRemote(false);}
+    if(pc.iceConnectionState==='failed'||pc.iceConnectionState==='disconnected')
+      $('callState').textContent='الصوت ما وصل. اضغط 🔊 مكبر الصوت، وإذا ما نفع اقفل واتصل مرة ثانية أو بدّل الشبكة (واي فاي/بيانات).';};
+  pc.onconnectionstatechange=()=>diag('حالة المكالمة: '+pc.connectionState);
+  return pc;}
+async function makeOffer(pid){const pc=await ensurePc(pid);
   const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-  await sendSignal('offer',offer);$('callState').textContent='جارٍ الاتصال…';}
+  await sendSignal('offer',offer,pid);$('callState').textContent='جارٍ الاتصال…';}
 function showCall(name,state,incoming){
   $('callOverlay').classList.remove('hidden');$('callTitle').textContent=name;
   $('callState').textContent=state;
   $('incomingBtns').classList.toggle('hidden',!incoming);
   $('inCallBtns').classList.toggle('hidden',incoming);}
-async function startCall(kind){$('callMenu').classList.add('hidden');
+async function startCall(kind){
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
   if(call)return alert('عندك مكالمة شغالة');
   try{await getMedia(kind);
-    const d=await api('/api/call/start',{method:'POST',
-      body:JSON.stringify({to:other.id,kind})});
-    call={...d.call,peerName:other.name,incoming:false};
-    showCall(other.name,'يرنّ… انتظر يقبل',false);
+    const body={kind};
+    if(chat.key.startsWith('g'))body.group_id=+chat.key.slice(1);
+    else body.to=+chat.key.slice(1);
+    const d=await post('/api/call/start',body);
+    call={...d.call,peerName:chat.name,incoming:false};
+    showCall(chat.name,body.group_id?'مكالمة جماعية… يرنّ عند الأعضاء':'يرنّ… انتظر يقبل',false);
   }catch(e){cleanupCall();alert(e.name==='NotAllowedError'
     ?'اسمح بالميكروفون والكاميرا من المتصفح عشان تتصل':e.message);}}
 async function answerCall(accept){
   try{if(accept)await getMedia(call.kind);
-    await api('/api/call/respond',{method:'POST',
-      body:JSON.stringify({callId:call.id,accept})});
+    await post('/api/call/respond',{callId:call.id,accept});
     if(accept)showCall(call.peerName,'جارٍ الاتصال…',false);else cleanupCall();
   }catch(e){cleanupCall();alert(e.name==='NotAllowedError'
     ?'اسمح بالميكروفون والكاميرا من المتصفح عشان ترد':e.message);}}
 async function endCall(){const id=call&&call.id;cleanupCall();
-  if(id)api('/api/call/end',{method:'POST',body:JSON.stringify({callId:id})}).catch(()=>{});}
-function cleanupCall(){call=null;pendingIce=[];
-  if(pc){pc.close();pc=null;}
+  if(id)post('/api/call/end',{callId:id}).catch(()=>{});}
+function cleanupCall(){call=null;pendingIce={};
+  Object.values(pcs).forEach(pc=>pc.close());pcs={};
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
-  $('remoteVideo').srcObject=null;$('localVideo').srcObject=null;
+  $('remoteVideo').srcObject=null;$('remoteAudio').srcObject=null;
+  $('localVideo').srcObject=null;$('remoteTiles').innerHTML='';
+  diag('');document.title='دردشة الحطامي';
   $('callOverlay').classList.add('hidden');}
 function toggleMute(){if(!localStream)return;
   const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
@@ -231,7 +940,10 @@ function toggleMute(){if(!localStream)return;
 function toggleCam(){if(!localStream)return;
   const t=localStream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
   $('camBtn').textContent=t.enabled?'📷 الكاميرا':'🚫 الكاميرا مطفية';}
-(async()=>{if(token){try{me=(await api('/api/me')).user;showHome();}catch(e){logout();}}})();
+
+(async()=>{if(token){try{const d=await api('/api/me');me=d.user;
+  if(me.theme==='light')document.body.classList.add('light');
+  showTab('chats');}catch(e){logout();}}})();
 </script>
 </body>
 </html>

@@ -1,4 +1,7 @@
 'use strict';
+/* دردشة الحطامي — نسخة Render: كل مميزات نسخة واتساب قدر الإمكان في التجربة المجانية.
+   التخزين: حالة JSON واحدة في Postgres (جدول state) أو ملف data.json محلياً،
+   بنفس المنطق. عند أول تشغيل على قاعدة النسخة القديمة تُرحَّل حساباتها ورسائلها. */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -7,12 +10,11 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const MAX_USERS = parseInt(process.env.MAX_USERS || '10', 10);
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
+const MAX_BODY = 9000000; // ~9MB: صور مضغوطة/صوت/ملف صغير/فيديو قصير
 
-/* ---------- password hashing (scrypt, built-in) ---------- */
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(pw, salt, 64).toString('hex');
-  return salt + ':' + hash;
+  return salt + ':' + crypto.scryptSync(pw, salt, 64).toString('hex');
 }
 function verifyPassword(pw, stored) {
   const [salt, hash] = String(stored || '').split(':');
@@ -21,169 +23,185 @@ function verifyPassword(pw, stored) {
   const orig = Buffer.from(hash, 'hex');
   return calc.length === orig.length && crypto.timingSafeEqual(calc, orig);
 }
-const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const normPhone = s => String(s || '').replace(/[^\d+]/g, '').replace(/^00/, '+');
 const norm = s => String(s || '').trim().toLowerCase();
+const now = () => Date.now();
 
-/* ---------- storage: Postgres if DATABASE_URL, else JSON file ---------- */
-let db;
+/* ---------------- state ---------------- */
+function emptyState() {
+  return { seq: 1, users: [], sessions: [], messages: [], groups: [],
+    statuses: [], shorts: [], blocks: [], follows: [], saved: [],
+    chatState: {}, typing: [], pwCodes: {}, events: [] };
+}
+let S = emptyState();
+let pool = null, storageKind = 'file', saveTimer = null, saving = Promise.resolve();
+
+async function persist() {
+  if (pool) {
+    const json = JSON.stringify(S);
+    saving = saving.then(() => pool.query(
+      `INSERT INTO state(id,data) VALUES(1,$1)
+       ON CONFLICT(id) DO UPDATE SET data=$1`, [json]));
+    await saving;
+  } else {
+    fs.writeFileSync(DATA_FILE, JSON.stringify(S));
+  }
+}
+function save() { // debounced; mutations are small in a 10-user trial
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => persist().catch(e => console.error('save', e)), 150);
+}
+const nextId = () => S.seq++;
+
 async function initDb() {
   if (process.env.DATABASE_URL) {
     const { Pool } = require('pg');
-    const pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+    pool = new Pool({ connectionString: process.env.DATABASE_URL,
       ssl: /render\.com|sslmode=require/.test(process.env.DATABASE_URL)
-        ? { rejectUnauthorized: false } : undefined
-    });
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS users(
-        id SERIAL PRIMARY KEY, name TEXT NOT NULL,
-        phone TEXT UNIQUE, email TEXT UNIQUE, username TEXT UNIQUE,
-        pass_hash TEXT NOT NULL, last_seen BIGINT DEFAULT 0, created BIGINT);
-      CREATE TABLE IF NOT EXISTS sessions(
-        token_hash TEXT PRIMARY KEY, user_id INT NOT NULL, created BIGINT);
-      CREATE TABLE IF NOT EXISTS messages(
-        id SERIAL PRIMARY KEY, from_id INT NOT NULL, to_id INT NOT NULL,
-        body TEXT NOT NULL, created BIGINT, read_at BIGINT);
-      CREATE TABLE IF NOT EXISTS typing(
-        user_id INT NOT NULL, to_id INT NOT NULL, until_ms BIGINT,
-        PRIMARY KEY(user_id,to_id));`);
-    const q = async (sql, p) => (await pool.query(sql, p)).rows;
-    db = {
-      kind: 'postgres',
-      countUsers: async () => +(await q('SELECT count(*) c FROM users'))[0].c,
-      findByIdentifier: async id => (await q(
-        'SELECT * FROM users WHERE phone=$1 OR email=$2 OR username=$2 LIMIT 1',
-        [normPhone(id), norm(id)]))[0] || null,
-      findById: async id => (await q('SELECT * FROM users WHERE id=$1', [id]))[0] || null,
-      createUser: async u => (await q(
-        `INSERT INTO users(name,phone,email,username,pass_hash,last_seen,created)
-         VALUES($1,$2,$3,$4,$5,$6,$6) RETURNING *`,
-        [u.name, u.phone, u.email, u.username, u.pass_hash, Date.now()]))[0],
-      listUsers: async me => q(
-        'SELECT id,name,username,last_seen FROM users WHERE id<>$1 ORDER BY name', [me]),
-      touch: async id => pool.query('UPDATE users SET last_seen=$1 WHERE id=$2', [Date.now(), id]),
-      createSession: async (t, uid) => pool.query(
-        'INSERT INTO sessions VALUES($1,$2,$3)', [sha(t), uid, Date.now()]),
-      userByToken: async t => (await q(
-        `SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1`,
-        [sha(t)]))[0] || null,
-      addMessage: async (f, t, body) => (await q(
-        'INSERT INTO messages(from_id,to_id,body,created) VALUES($1,$2,$3,$4) RETURNING *',
-        [f, t, body, Date.now()]))[0],
-      messages: async (a, b) => {
-        await pool.query(
-          'UPDATE messages SET read_at=$1 WHERE from_id=$2 AND to_id=$3 AND read_at IS NULL',
-          [Date.now(), b, a]);
-        return q(`SELECT * FROM messages WHERE (from_id=$1 AND to_id=$2)
-                  OR (from_id=$2 AND to_id=$1) ORDER BY id`, [a, b]);
-      },
-      setTyping: async (f, t) => pool.query(
-        `INSERT INTO typing VALUES($1,$2,$3)
-         ON CONFLICT(user_id,to_id) DO UPDATE SET until_ms=$3`,
-        [f, t, Date.now() + 4000]),
-      isTyping: async (f, t) => {
-        const r = await q('SELECT until_ms FROM typing WHERE user_id=$1 AND to_id=$2', [f, t]);
-        return !!(r[0] && +r[0].until_ms > Date.now());
-      },
-      unread: async me => q(
-        `SELECT from_id, count(*) c FROM messages WHERE to_id=$1 AND read_at IS NULL
-         GROUP BY from_id`, [me])
-    };
+        ? { rejectUnauthorized: false } : undefined });
+    storageKind = 'postgres';
+    await pool.query('CREATE TABLE IF NOT EXISTS state(id INT PRIMARY KEY, data JSONB)');
+    const r = await pool.query('SELECT data FROM state WHERE id=1');
+    if (r.rows[0]) { S = Object.assign(emptyState(), r.rows[0].data); }
+    else {
+      // migrate legacy tables (users/sessions/messages) from the basic version
+      try {
+        const users = (await pool.query('SELECT * FROM users ORDER BY id')).rows;
+        const sessions = (await pool.query('SELECT * FROM sessions')).rows;
+        const messages = (await pool.query('SELECT * FROM messages ORDER BY id')).rows;
+        S.users = users.map(u => ({ id: u.id, name: u.name, phone: u.phone,
+          email: u.email, username: u.username, pass_hash: u.pass_hash,
+          last_seen: +u.last_seen || 0, created: +u.created || now() }));
+        S.sessions = sessions.map(s => ({ token_hash: s.token_hash, user_id: s.user_id }));
+        S.messages = messages.map(m => ({ id: m.id, from: m.from_id, to: m.to_id,
+          group_id: 0, channel: 0, kind: 'text', body: m.body, data: {},
+          created: +m.created || now(), read_by: m.read_at ? [m.to_id] : [],
+          reply_to: 0, edited: 0, deleted: 0, burn: 0, burn_seen_by: [],
+          scheduled_at: 0, reactions: {}, starred: [], disappear_at: 0 }));
+        S.seq = Math.max(0, ...S.users.map(u => u.id), ...S.messages.map(m => m.id)) + 1;
+        console.log('migrated legacy:', S.users.length, 'users,', S.messages.length, 'messages');
+      } catch (e) { console.log('no legacy tables to migrate'); }
+      await persist();
+    }
   } else {
-    let data = { users: [], sessions: [], messages: [], typing: [], seq: 1 };
-    try { data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (_) {}
-    const save = () => fs.writeFileSync(DATA_FILE, JSON.stringify(data));
-    db = {
-      kind: 'file',
-      countUsers: async () => data.users.length,
-      findByIdentifier: async id => data.users.find(u =>
-        (u.phone && u.phone === normPhone(id)) ||
-        (u.email && u.email === norm(id)) ||
-        (u.username && u.username === norm(id))) || null,
-      findById: async id => data.users.find(u => u.id === +id) || null,
-      createUser: async u => {
-        const user = { id: data.seq++, last_seen: Date.now(), created: Date.now(), ...u };
-        data.users.push(user); save(); return user;
-      },
-      listUsers: async me => data.users.filter(u => u.id !== me)
-        .map(({ id, name, username, last_seen }) => ({ id, name, username, last_seen })),
-      touch: async id => { const u = await db.findById(id); if (u) { u.last_seen = Date.now(); save(); } },
-      createSession: async (t, uid) => { data.sessions.push({ token_hash: sha(t), user_id: uid }); save(); },
-      userByToken: async t => {
-        const s = data.sessions.find(x => x.token_hash === sha(t));
-        return s ? db.findById(s.user_id) : null;
-      },
-      addMessage: async (f, t, body) => {
-        const m = { id: data.seq++, from_id: f, to_id: t, body, created: Date.now(), read_at: null };
-        data.messages.push(m); save(); return m;
-      },
-      messages: async (a, b) => {
-        data.messages.forEach(m => {
-          if (m.from_id === b && m.to_id === a && !m.read_at) m.read_at = Date.now();
-        });
-        save();
-        return data.messages.filter(m =>
-          (m.from_id === a && m.to_id === b) || (m.from_id === b && m.to_id === a));
-      },
-      setTyping: async (f, t) => {
-        data.typing = data.typing.filter(x => !(x.user_id === f && x.to_id === t));
-        data.typing.push({ user_id: f, to_id: t, until_ms: Date.now() + 4000 }); save();
-      },
-      isTyping: async (f, t) => data.typing.some(x =>
-        x.user_id === f && x.to_id === t && x.until_ms > Date.now()),
-      unread: async me => {
-        const map = {};
-        data.messages.forEach(m => {
-          if (m.to_id === me && !m.read_at) map[m.from_id] = (map[m.from_id] || 0) + 1;
-        });
-        return Object.entries(map).map(([from_id, c]) => ({ from_id: +from_id, c }));
-      }
-    };
+    try { S = Object.assign(emptyState(), JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))); }
+    catch (_) { S = emptyState(); }
+    // migrate old file shape (messages with from_id/to_id)
+    S.messages = (S.messages || []).map(m => m.from !== undefined ? m : {
+      id: m.id, from: m.from_id, to: m.to_id, group_id: 0, channel: 0, kind: 'text',
+      body: m.body, data: {}, created: m.created, read_by: m.read_at ? [m.to_id] : [],
+      reply_to: 0, edited: 0, deleted: 0, burn: 0, burn_seen_by: [],
+      scheduled_at: 0, reactions: {}, starred: [], disappear_at: 0 });
   }
-  console.log('storage:', db.kind);
+  console.log('storage:', storageKind, '| users:', S.users.length);
 }
 
-/* ---------- http helpers ---------- */
+/* ---------------- helpers ---------------- */
+const userById = id => S.users.find(u => u.id === +id) || null;
+const adminId = () => (S.users[0] || {}).id || 0; // أول مسجل = صاحب القناة/الدعم
+function findByIdentifier(id) {
+  return S.users.find(u =>
+    (u.phone && u.phone === normPhone(id)) ||
+    (u.email && u.email === norm(id)) ||
+    (u.username && u.username === norm(id).replace(/^@/, ''))) || null;
+}
+const isBlocked = (a, b) => S.blocks.some(x => x.blocker === a && x.blocked === b);
+function publicUser(u, meId) {
+  const hide = u.hide_last_seen && u.id !== meId;
+  return { id: u.id, name: u.name, username: u.username || null,
+    phone: u.phone || null, email: u.email || null, avatar: u.avatar || '',
+    online: !hide && now() - (+u.last_seen || 0) < 20000 && !u.airplane,
+    last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId() };
+}
+function chatKeyOf(m, meId) {
+  if (m.channel) return 'channel';
+  if (m.group_id) return 'g' + m.group_id;
+  if (m.from === meId && m.to === meId) return 'self';
+  return 'u' + (m.from === meId ? m.to : m.from);
+}
+function msgVisible(m, meId) {
+  const t = now();
+  if (m.disappear_at && m.disappear_at < t) return false;
+  if (m.scheduled_at && m.scheduled_at > t && m.from !== meId) return false;
+  if (m.burn && m.from !== meId && (m.burn_seen_by || []).includes(meId)) return false;
+  const me = userById(meId);
+  if (me && me.airplane && me.airplane_since && m.from !== meId &&
+      m.created > me.airplane_since) return false;
+  return true;
+}
+function inChat(m, meId, key) {
+  if (key === 'channel') return !!m.channel;
+  if (key === 'self') return m.from === meId && m.to === meId && !m.group_id && !m.channel;
+  if (key.startsWith('g')) return m.group_id === +key.slice(1);
+  if (key.startsWith('u')) {
+    const o = +key.slice(1);
+    return !m.group_id && !m.channel &&
+      ((m.from === meId && m.to === o) || (m.from === o && m.to === meId));
+  }
+  return false;
+}
+function canAccessChat(meId, key) {
+  if (key === 'channel' || key === 'self') return true;
+  if (key.startsWith('g')) {
+    const g = S.groups.find(x => x.id === +key.slice(1));
+    return !!g && g.members.includes(meId);
+  }
+  if (key.startsWith('u')) return !!userById(+key.slice(1));
+  return false;
+}
+function pubMsg(m, meId) {
+  const from = userById(m.from);
+  return { id: m.id, from: m.from, from_name: from ? from.name : '',
+    kind: m.deleted ? 'deleted' : m.kind,
+    body: m.deleted ? '🚫 حُذفت هذه الرسالة' : m.body,
+    data: m.deleted ? {} : (m.data || {}), created: m.created,
+    read: (m.read_by || []).length > 0, read_by: m.read_by || [],
+    reply_to: m.reply_to || 0, edited: !!m.edited, burn: !!m.burn,
+    scheduled_at: m.scheduled_at || 0, reactions: m.reactions || {},
+    starred: (m.starred || []).includes(meId) };
+}
 function send(res, code, obj) {
-  const body = JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(body);
+  res.end(JSON.stringify(obj));
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let s = '';
-    req.on('data', c => { s += c; if (s.length > 100000) req.destroy(); });
+    req.on('data', c => { s += c; if (s.length > MAX_BODY) req.destroy(); });
     req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
 }
-const publicUser = u => ({ id: u.id, name: u.name, username: u.username || null,
-  online: Date.now() - (+u.last_seen || 0) < 20000, last_seen: +u.last_seen || 0 });
-
 async function auth(req) {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!t) return null;
-  const u = await db.userByToken(t);
-  if (u) await db.touch(u.id);
+  const s = S.sessions.find(x => x.token_hash === sha(t));
+  if (!s) return null;
+  const u = userById(s.user_id);
+  if (u) { u.last_seen = now(); }
   return u;
 }
-async function newSession(res, user) {
+function newSession(res, user, extra) {
   const token = crypto.randomBytes(32).toString('hex');
-  await db.createSession(token, user.id);
-  send(res, 200, { token, user: publicUser(user) });
+  S.sessions.push({ token_hash: sha(token), user_id: user.id, created: now() });
+  save();
+  send(res, 200, { token, user: publicUser(user, user.id), ...(extra || {}) });
 }
 
-const calls = new Map();   // callId -> call (WebRTC signaling only)
-const signals = [];        // queued offer/answer/ice signals
+/* ---------------- calls signaling (in-memory, incl. group mesh) ---------------- */
+const calls = new Map(), signals = [];
 let signalSeq = 0;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  const P = url.pathname;
   try {
-    if (url.pathname === '/api/health') return send(res, 200, { ok: true, storage: db.kind });
+    if (P === '/api/health')
+      return send(res, 200, { ok: true, storage: storageKind, users: S.users.length });
 
-    if (req.method === 'POST' && url.pathname === '/api/register') {
+    /* ---------- auth ---------- */
+    if (req.method === 'POST' && P === '/api/register') {
       const b = await readBody(req);
       const name = String(b.name || '').trim();
       const phone = normPhone(b.phone) || null;
@@ -195,141 +213,565 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'اكتب رقم جوال أو بريد أو اسم مستخدم' });
       if (password.length < 8)
         return send(res, 400, { error: 'كلمة المرور 8 حروف أو أرقام على الأقل' });
-      if (await db.countUsers() >= MAX_USERS)
+      if (S.users.length >= MAX_USERS)
         return send(res, 403, { error: 'اكتمل عدد مستخدمي التجربة (' + MAX_USERS + ')' });
-      for (const id of [phone, email, username].filter(Boolean)) {
-        if (await db.findByIdentifier(id))
+      for (const id of [phone, email, username].filter(Boolean))
+        if (findByIdentifier(id))
           return send(res, 409, { error: 'هذا الرقم أو البريد أو اسم المستخدم مسجل من قبل، سجّل دخول' });
-      }
-      const user = await db.createUser(
-        { name, phone, email, username, pass_hash: hashPassword(password) });
-      return newSession(res, user);
+      const recovery = String(crypto.randomInt(1000000000, 9999999999));
+      const user = { id: nextId(), name, phone, email, username,
+        pass_hash: hashPassword(password), last_seen: now(), created: now(),
+        pin_hash: '', airplane: 0, airplane_since: 0, hide_last_seen: 0,
+        avatar: '', recovery_hash: sha(recovery), theme: 'dark' };
+      S.users.push(user); save();
+      return newSession(res, user, { recovery_code: recovery });
     }
-
-    if (req.method === 'POST' && url.pathname === '/api/login') {
+    if (req.method === 'POST' && P === '/api/login') {
       const b = await readBody(req);
-      const user = await db.findByIdentifier(String(b.identifier || ''));
+      const user = findByIdentifier(String(b.identifier || ''));
       if (!user || !verifyPassword(String(b.password || ''), user.pass_hash))
         return send(res, 401, { error: 'البيانات غلط، تأكد وحاول مرة ثانية' });
+      if (user.pin_hash) {
+        if (!b.pin) return send(res, 200, { need_pin: true });
+        if (!verifyPassword(String(b.pin), user.pin_hash))
+          return send(res, 401, { error: 'الرقم السري (التحقق بخطوتين) غلط' });
+      }
+      return newSession(res, user);
+    }
+    if (req.method === 'POST' && P === '/api/reset-password') {
+      const b = await readBody(req);
+      const user = findByIdentifier(String(b.identifier || ''));
+      if (!user || !user.recovery_hash || sha(String(b.recovery || '').trim()) !== user.recovery_hash)
+        return send(res, 401, { error: 'رمز الاستعادة غلط' });
+      if (String(b.password || '').length < 8)
+        return send(res, 400, { error: 'كلمة المرور 8 على الأقل' });
+      user.pass_hash = hashPassword(String(b.password));
+      user.pin_hash = ''; // الاستعادة تطفئ التحقق بخطوتين
+      S.sessions = S.sessions.filter(s => s.user_id !== user.id);
+      save();
       return newSession(res, user);
     }
 
     const me = await auth(req);
-    if (url.pathname.startsWith('/api/') && !me)
-      return send(res, 401, { error: 'سجّل دخول أولاً' });
+    if (P.startsWith('/api/') && !me) return send(res, 401, { error: 'سجّل دخول أولاً' });
+    const b = req.method === 'POST' ? await readBody(req) : {};
 
-    if (url.pathname === '/api/me') return send(res, 200, { user: publicUser(me) });
+    if (P === '/api/me') return send(res, 200, { user: { ...publicUser(me, me.id),
+      airplane: !!me.airplane, hide_last_seen: !!me.hide_last_seen,
+      has_pin: !!me.pin_hash, theme: me.theme || 'dark' } });
 
-    if (url.pathname === '/api/users') {
-      const [users, unread] = await Promise.all([db.listUsers(me.id), db.unread(me.id)]);
-      const un = {}; unread.forEach(r => un[r.from_id] = +r.c);
-      return send(res, 200, { users: users.map(u => ({ ...publicUser(u), unread: un[u.id] || 0 })) });
+    if (P === '/api/profile' && req.method === 'POST') {
+      if (b.name) me.name = String(b.name).trim().slice(0, 60);
+      if (b.username !== undefined) {
+        const un = norm(b.username).replace(/^@/, '') || null;
+        if (un && S.users.some(u => u.id !== me.id && u.username === un))
+          return send(res, 409, { error: 'اسم المستخدم مستخدم من قبل' });
+        me.username = un;
+      }
+      if (b.phone !== undefined) me.phone = normPhone(b.phone) || null;
+      if (b.email !== undefined) me.email = norm(b.email) || null;
+      if (b.avatar !== undefined) me.avatar = String(b.avatar).slice(0, 300000);
+      if (b.hide_last_seen !== undefined) me.hide_last_seen = b.hide_last_seen ? 1 : 0;
+      if (b.theme) me.theme = b.theme === 'light' ? 'light' : 'dark';
+      save();
+      return send(res, 200, { user: publicUser(me, me.id) });
     }
-
-    if (url.pathname === '/api/messages' && req.method === 'GET') {
-      const other = await db.findById(+url.searchParams.get('with'));
-      if (!other) return send(res, 404, { error: 'المستخدم غير موجود' });
-      const [msgs, typing] = await Promise.all([
-        db.messages(me.id, other.id), db.isTyping(other.id, me.id)]);
-      return send(res, 200, {
-        with: publicUser(other), typing,
-        messages: msgs.map(m => ({ id: m.id, from: m.from_id, body: m.body,
-          created: +m.created, read: !!m.read_at }))
-      });
+    if (P === '/api/airplane' && req.method === 'POST') {
+      me.airplane = b.on ? 1 : 0;
+      me.airplane_since = b.on ? now() : 0;
+      save();
+      return send(res, 200, { airplane: !!me.airplane });
     }
-
-    if (url.pathname === '/api/messages' && req.method === 'POST') {
-      const b = await readBody(req);
-      const other = await db.findById(+b.to);
-      const body = String(b.body || '').trim().slice(0, 4000);
-      if (!other || !body) return send(res, 400, { error: 'اكتب رسالة واختر شخصاً' });
-      const m = await db.addMessage(me.id, other.id, body);
-      return send(res, 200, { message: { id: m.id, from: m.from_id, body: m.body,
-        created: +m.created, read: false } });
+    if (P === '/api/pin' && req.method === 'POST') {
+      if (!verifyPassword(String(b.password || ''), me.pass_hash))
+        return send(res, 401, { error: 'كلمة المرور غلط' });
+      if (b.pin) {
+        if (!/^\d{6}$/.test(String(b.pin)))
+          return send(res, 400, { error: 'الرقم السري 6 أرقام' });
+        me.pin_hash = hashPassword(String(b.pin));
+      } else me.pin_hash = '';
+      save();
+      return send(res, 200, { has_pin: !!me.pin_hash });
     }
-
-    if (url.pathname === '/api/typing' && req.method === 'POST') {
-      const b = await readBody(req);
-      await db.setTyping(me.id, +b.to);
+    if (P === '/api/password-code' && req.method === 'POST') {
+      const code = String(crypto.randomInt(100000, 999999));
+      S.pwCodes[me.id] = { code: sha(code), expires: now() + 10 * 60000 };
+      save();
+      // تجربة: لا SMS/واتساب حقيقي، الكود يظهر داخل التطبيق
+      return send(res, 200, { code, note: 'كود تجريبي يظهر داخل التطبيق، صالح 10 دقائق' });
+    }
+    if (P === '/api/change-password' && req.method === 'POST') {
+      const rec = S.pwCodes[me.id];
+      if (!rec || rec.expires < now() || sha(String(b.code || '')) !== rec.code)
+        return send(res, 401, { error: 'الكود غلط أو انتهى، اطلب كوداً جديداً' });
+      if (String(b.password || '').length < 8)
+        return send(res, 400, { error: 'كلمة المرور 8 على الأقل' });
+      me.pass_hash = hashPassword(String(b.password));
+      delete S.pwCodes[me.id];
+      const cur = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      S.sessions = S.sessions.filter(s => s.user_id !== me.id || s.token_hash === sha(cur));
+      save();
+      return send(res, 200, { ok: true });
+    }
+    if (P === '/api/sessions') {
+      const mine = S.sessions.filter(s => s.user_id === me.id);
+      return send(res, 200, { count: mine.length });
+    }
+    if (P === '/api/logout-others' && req.method === 'POST') {
+      const cur = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      S.sessions = S.sessions.filter(s => s.user_id !== me.id || s.token_hash === sha(cur));
+      save();
       return send(res, 200, { ok: true });
     }
 
-    /* ---------- WebRTC call signaling (in-memory, ephemeral) ---------- */
-    // Calls/signals live only in server memory: they are short-lived and
-    // must not survive a restart. Media itself flows phone-to-phone (WebRTC).
-    if (url.pathname.startsWith('/api/call/')) {
-      const now = Date.now();
-      for (const [id, c] of calls) {
-        if ((c.status === 'ringing' && now - c.created > 60000) ||
-            now - c.created > 3600000) calls.delete(id);
+    /* ---------- users / chats list ---------- */
+    if (P === '/api/users') {
+      const q = norm(url.searchParams.get('q') || '');
+      let list = S.users.filter(u => u.id !== me.id);
+      if (q) list = list.filter(u =>
+        norm(u.name).includes(q) || (u.username || '').includes(q) ||
+        normPhone(u.phone).includes(normPhone(q)));
+      return send(res, 200, { users: list.map(u => ({ ...publicUser(u, me.id),
+        blocked: isBlocked(me.id, u.id) })) });
+    }
+    if (P === '/api/chats') {
+      const state = k => S.chatState[me.id + ':' + k] || {};
+      const unreadFor = key => S.messages.filter(m => inChat(m, me.id, key) &&
+        m.from !== me.id && !(m.read_by || []).includes(me.id) &&
+        msgVisible(m, me.id)).length;
+      const lastFor = key => {
+        const ms = S.messages.filter(m => inChat(m, me.id, key) && msgVisible(m, me.id));
+        const m = ms[ms.length - 1];
+        return m ? { body: m.deleted ? '🚫 حُذفت رسالة' :
+          (m.kind === 'text' || m.kind === 'sticker' ? m.body : '📎 ' + m.kind),
+          created: m.created } : null;
+      };
+      const chats = [];
+      chats.push({ key: 'self', type: 'self', name: '💾 مراسلة نفسي (المحفوظة)',
+        unread: 0, last: lastFor('self'), ...state('self') });
+      chats.push({ key: 'channel', type: 'channel', name: '📢 قناة الحطامي',
+        unread: unreadFor('channel'), last: lastFor('channel'),
+        following: S.follows.includes(me.id), ...state('channel') });
+      for (const u of S.users.filter(u => u.id !== me.id)) {
+        const key = 'u' + u.id;
+        chats.push({ key, type: 'user', user: publicUser(u, me.id),
+          name: u.id === adminId() && me.id !== adminId() ? u.name + ' (فريق الدعم)' : u.name,
+          unread: unreadFor(key), last: lastFor(key),
+          blocked: isBlocked(me.id, u.id), ...state(key) });
       }
-      while (signals.length && now - signals[0].created > 3600000) signals.shift();
+      for (const g of S.groups.filter(g => g.members.includes(me.id))) {
+        const key = 'g' + g.id;
+        chats.push({ key, type: 'group', group: { id: g.id, name: g.name,
+          members: g.members, owner: g.owner, community: !!g.community },
+          name: (g.community ? '🌐 ' : '👥 ') + g.name,
+          unread: unreadFor(key), last: lastFor(key), ...state(key) });
+      }
+      chats.sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0) ||
+        ((y.last || {}).created || 0) - ((x.last || {}).created || 0));
+      return send(res, 200, { chats, me: publicUser(me, me.id),
+        airplane: !!me.airplane });
+    }
+    if (P === '/api/chat-state' && req.method === 'POST') {
+      const key = String(b.key || '');
+      if (!canAccessChat(me.id, key)) return send(res, 404, { error: 'محادثة غير موجودة' });
+      const k = me.id + ':' + key;
+      S.chatState[k] = { ...(S.chatState[k] || {}) };
+      for (const f of ['pinned', 'archived', 'muted', 'background', 'disappearing_h'])
+        if (b[f] !== undefined) S.chatState[k][f] = b[f];
+      save();
+      return send(res, 200, { state: S.chatState[k] });
+    }
+    if (P === '/api/block' && req.method === 'POST') {
+      const other = userById(b.user_id);
+      if (!other) return send(res, 404, { error: 'المستخدم غير موجود' });
+      if (b.block) { if (!isBlocked(me.id, other.id))
+        S.blocks.push({ blocker: me.id, blocked: other.id }); }
+      else S.blocks = S.blocks.filter(x => !(x.blocker === me.id && x.blocked === other.id));
+      save();
+      return send(res, 200, { blocked: isBlocked(me.id, other.id) });
+    }
+    if (P === '/api/mark-all-read' && req.method === 'POST') {
+      S.messages.forEach(m => { if (m.from !== me.id &&
+        !(m.read_by || []).includes(me.id)) (m.read_by = m.read_by || []).push(me.id); });
+      save();
+      return send(res, 200, { ok: true });
+    }
 
-      if (url.pathname === '/api/call/start' && req.method === 'POST') {
-        const b = await readBody(req);
-        const other = await db.findById(+b.to);
+    /* ---------- messages ---------- */
+    if (P === '/api/messages' && req.method === 'GET') {
+      const key = String(url.searchParams.get('key') ||
+        (url.searchParams.get('with') ? 'u' + url.searchParams.get('with') : ''));
+      if (!canAccessChat(me.id, key)) return send(res, 404, { error: 'محادثة غير موجودة' });
+      const q = norm(url.searchParams.get('q') || '');
+      let ms = S.messages.filter(m => inChat(m, me.id, key) && msgVisible(m, me.id));
+      if (q) ms = ms.filter(m => norm(m.body).includes(q));
+      // mark read + burn seen (client keeps a local copy until it leaves)
+      let changed = false;
+      for (const m of ms) {
+        if (m.from !== me.id && !(m.read_by || []).includes(me.id)) {
+          (m.read_by = m.read_by || []).push(me.id); changed = true;
+        }
+        if (m.burn && m.from !== me.id && !(m.burn_seen_by || []).includes(me.id)) {
+          (m.burn_seen_by = m.burn_seen_by || []).push(me.id); changed = true;
+        }
+      }
+      if (changed) save();
+      let typing = false, peer = null;
+      if (key.startsWith('u')) {
+        const o = userById(+key.slice(1));
+        peer = o ? publicUser(o, me.id) : null;
+        typing = S.typing.some(t => t.from === o.id && t.key === 'u' + me.id && t.until > now());
+      }
+      const group = key.startsWith('g')
+        ? S.groups.find(g => g.id === +key.slice(1)) : null;
+      return send(res, 200, { key, with: peer, typing,
+        group: group ? { id: group.id, name: group.name, members: group.members,
+          owner: group.owner, community: !!group.community,
+          member_names: group.members.map(id => (userById(id) || {}).name || '') } : null,
+        state: S.chatState[me.id + ':' + key] || {},
+        messages: ms.map(m => pubMsg(m, me.id)) });
+    }
+    function makeMessage(fromId, key, b) {
+      const kind = ['text','image','file','voice','video','location','contact',
+        'sticker','poll'].includes(b.kind) ? b.kind : 'text';
+      const m = { id: nextId(), from: fromId, to: 0, group_id: 0, channel: 0,
+        kind, body: String(b.body || '').slice(0, 4000), data: b.data || {},
+        created: now(), read_by: [], reply_to: +b.reply_to || 0, edited: 0,
+        deleted: 0, burn: b.burn ? 1 : 0, burn_seen_by: [],
+        scheduled_at: +b.scheduled_at || 0, reactions: {}, starred: [],
+        disappear_at: 0 };
+      if (key === 'channel') m.channel = 1;
+      else if (key === 'self') m.to = fromId;
+      else if (key.startsWith('g')) m.group_id = +key.slice(1);
+      else if (key.startsWith('u')) m.to = +key.slice(1);
+      const st = S.chatState[fromId + ':' + key] || {};
+      if (st.disappearing_h) m.disappear_at = now() + st.disappearing_h * 3600000;
+      if (kind === 'poll') {
+        m.data = { question: String((b.data || {}).question || m.body).slice(0, 300),
+          options: ((b.data || {}).options || []).slice(0, 6).map(String), votes: {} };
+        m.body = m.data.question;
+      }
+      // cap stored media (trial DB): data URL length limits per kind
+      const dlen = JSON.stringify(m.data).length;
+      const cap = kind === 'video' ? 6000000 : kind === 'file' ? 3000000 : 2000000;
+      if (dlen > cap) throw new Error('الملف كبير على التجربة المجانية، جرّب ملفاً أصغر');
+      S.messages.push(m);
+      return m;
+    }
+    if (P === '/api/messages' && req.method === 'POST') {
+      const key = String(b.key || (b.to ? 'u' + b.to : ''));
+      if (!canAccessChat(me.id, key)) return send(res, 404, { error: 'محادثة غير موجودة' });
+      if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️ أطفئه عشان ترسل' });
+      if (key === 'channel' && me.id !== adminId())
+        return send(res, 403, { error: 'النشر في قناة الحطامي لصاحب القناة فقط' });
+      if (key.startsWith('u')) {
+        const o = userById(+key.slice(1));
+        if (o && isBlocked(o.id, me.id))
+          return send(res, 403, { error: 'ما تقدر ترسل لهذا المستخدم' });
+        if (o && isBlocked(me.id, o.id))
+          return send(res, 403, { error: 'أنت حاظر هذا المستخدم، فك الحظر أولاً' });
+      }
+      if (!String(b.body || '').trim() && !b.data)
+        return send(res, 400, { error: 'اكتب رسالة' });
+      let m;
+      try { m = makeMessage(me.id, key, b); }
+      catch (e) { return send(res, 413, { error: e.message }); }
+      save();
+      return send(res, 200, { message: pubMsg(m, me.id) });
+    }
+    if (P === '/api/broadcast' && req.method === 'POST') {
+      if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️' });
+      const ids = (b.user_ids || []).map(Number).filter(id => userById(id) && id !== me.id);
+      if (!ids.length || !String(b.body || '').trim())
+        return send(res, 400, { error: 'اختر أشخاصاً واكتب الرسالة' });
+      ids.forEach(id => makeMessage(me.id, 'u' + id, { body: b.body }));
+      save();
+      return send(res, 200, { sent: ids.length });
+    }
+    const findMsg = id => S.messages.find(m => m.id === +id);
+    if (P === '/api/message/edit' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m || m.from !== me.id || m.kind !== 'text')
+        return send(res, 403, { error: 'ما تقدر تعدّل هذه الرسالة' });
+      m.body = String(b.body || '').slice(0, 4000); m.edited = now(); save();
+      return send(res, 200, { message: pubMsg(m, me.id) });
+    }
+    if (P === '/api/message/delete' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m || m.from !== me.id) return send(res, 403, { error: 'ما تقدر تحذف رسالة غيرك' });
+      m.deleted = 1; m.data = {}; save();
+      return send(res, 200, { ok: true });
+    }
+    if (P === '/api/message/react' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m) return send(res, 404, { error: 'الرسالة غير موجودة' });
+      m.reactions = m.reactions || {};
+      if (m.reactions[me.id] === b.emoji) delete m.reactions[me.id];
+      else m.reactions[me.id] = String(b.emoji || '❤️').slice(0, 4);
+      save();
+      return send(res, 200, { reactions: m.reactions });
+    }
+    if (P === '/api/message/star' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m) return send(res, 404, { error: 'الرسالة غير موجودة' });
+      m.starred = m.starred || [];
+      m.starred = m.starred.includes(me.id)
+        ? m.starred.filter(x => x !== me.id) : [...m.starred, me.id];
+      save();
+      return send(res, 200, { starred: m.starred.includes(me.id) });
+    }
+    if (P === '/api/starred')
+      return send(res, 200, { messages: S.messages
+        .filter(m => (m.starred || []).includes(me.id) && msgVisible(m, me.id))
+        .map(m => pubMsg(m, me.id)) });
+    if (P === '/api/message/save' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m) return send(res, 404, { error: 'الرسالة غير موجودة' });
+      const src = (userById(m.from) || {}).name || '';
+      const copy = makeMessage(me.id, 'self',
+        { kind: m.kind === 'poll' ? 'text' : m.kind,
+          body: (m.body || '') + '\n— محفوظة من: ' + src, data: m.data });
+      save();
+      return send(res, 200, { message: pubMsg(copy, me.id) });
+    }
+    if (P === '/api/message/forward' && req.method === 'POST') {
+      const m = findMsg(b.id), key = String(b.key || '');
+      if (!m || !canAccessChat(me.id, key))
+        return send(res, 404, { error: 'الرسالة أو المحادثة غير موجودة' });
+      if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️' });
+      const copy = makeMessage(me.id, key,
+        { kind: m.kind === 'poll' ? 'text' : m.kind, body: m.body, data: m.data });
+      save();
+      return send(res, 200, { message: pubMsg(copy, me.id) });
+    }
+    if (P === '/api/poll/vote' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m || m.kind !== 'poll') return send(res, 404, { error: 'الاستطلاع غير موجود' });
+      m.data.votes = m.data.votes || {};
+      m.data.votes[me.id] = +b.choice; save();
+      return send(res, 200, { message: pubMsg(m, me.id) });
+    }
+    if (P === '/api/scheduled')
+      return send(res, 200, { messages: S.messages
+        .filter(m => m.from === me.id && m.scheduled_at > now())
+        .map(m => pubMsg(m, me.id)) });
+    if (P === '/api/typing' && req.method === 'POST') {
+      const key = String(b.key || (b.to ? 'u' + b.to : ''));
+      S.typing = S.typing.filter(t => !(t.from === me.id && t.key === key));
+      S.typing.push({ from: me.id, key, until: now() + 4000 });
+      return send(res, 200, { ok: true });
+    }
+
+    /* ---------- groups / community / channel ---------- */
+    if (P === '/api/groups' && req.method === 'POST') {
+      const name = String(b.name || '').trim();
+      const members = [...new Set([me.id, ...(b.members || []).map(Number)])]
+        .filter(id => userById(id));
+      if (!name) return send(res, 400, { error: 'اكتب اسم المجموعة' });
+      const g = { id: nextId(), name: name.slice(0, 60), owner: me.id,
+        members, community: b.community ? 1 : 0, created: now() };
+      S.groups.push(g);
+      makeMessage(me.id, 'g' + g.id, { body: '👥 أنشأ ' + me.name + ' المجموعة' });
+      save();
+      return send(res, 200, { group: g });
+    }
+    if (P === '/api/groups/members' && req.method === 'POST') {
+      const g = S.groups.find(x => x.id === +b.group_id);
+      if (!g || !g.members.includes(me.id))
+        return send(res, 404, { error: 'المجموعة غير موجودة' });
+      if (b.add && userById(b.add) && !g.members.includes(+b.add)) g.members.push(+b.add);
+      if (b.remove) g.members = g.members.filter(id => id !== +b.remove);
+      if (b.leave) g.members = g.members.filter(id => id !== me.id);
+      if (b.name && g.owner === me.id) g.name = String(b.name).slice(0, 60);
+      save();
+      return send(res, 200, { group: g });
+    }
+    if (P === '/api/channel/follow' && req.method === 'POST') {
+      S.follows = b.follow
+        ? [...new Set([...S.follows, me.id])]
+        : S.follows.filter(id => id !== me.id);
+      save();
+      return send(res, 200, { following: S.follows.includes(me.id),
+        followers: S.follows.length });
+    }
+
+    /* ---------- status (حالة) ---------- */
+    if (P === '/api/status' && req.method === 'GET') {
+      const list = S.statuses.filter(s => s.expires > now())
+        .sort((a, b2) => b2.created - a.created)
+        .map(s => ({ ...s, from_name: (userById(s.from) || {}).name || '',
+          mine: s.from === me.id }));
+      return send(res, 200, { statuses: list });
+    }
+    if (P === '/api/status' && req.method === 'POST') {
+      const days = [1, 2, 7].includes(+b.days) ? +b.days : 1;
+      const kind = ['text','image','video','poll'].includes(b.kind) ? b.kind : 'text';
+      if (JSON.stringify(b.data || {}).length > 6000000)
+        return send(res, 413, { error: 'الملف كبير على التجربة المجانية' });
+      const s = { id: nextId(), from: me.id, kind,
+        body: String(b.body || '').slice(0, 500), data: b.data || {},
+        created: now(), expires: now() + days * 86400000, votes: {} };
+      if (kind === 'poll') s.data = { question: s.body,
+        options: ((b.data || {}).options || []).slice(0, 4).map(String) };
+      S.statuses.push(s); save();
+      return send(res, 200, { status: s });
+    }
+    if (P === '/api/status/vote' && req.method === 'POST') {
+      const s = S.statuses.find(x => x.id === +b.id);
+      if (!s) return send(res, 404, { error: 'الحالة غير موجودة' });
+      s.votes = s.votes || {}; s.votes[me.id] = +b.choice; save();
+      return send(res, 200, { votes: s.votes });
+    }
+    if (P === '/api/status/delete' && req.method === 'POST') {
+      S.statuses = S.statuses.filter(s => !(s.id === +b.id && s.from === me.id));
+      save();
+      return send(res, 200, { ok: true });
+    }
+
+    /* ---------- shorts (فيديوهات قصيرة) ---------- */
+    if (P === '/api/shorts' && req.method === 'GET') {
+      return send(res, 200, { shorts: S.shorts.slice().reverse().map(s => ({
+        ...s, from_name: (userById(s.from) || {}).name || '',
+        liked: (s.likes || []).includes(me.id), likes_count: (s.likes || []).length })) });
+    }
+    if (P === '/api/shorts' && req.method === 'POST') {
+      if (!b.data || !b.data.url) return send(res, 400, { error: 'اختر فيديو' });
+      if (String(b.data.url).length > 6000000)
+        return send(res, 413, { error: 'الفيديو كبير، جرّب فيديو أقصر (ثوانٍ قليلة)' });
+      const s = { id: nextId(), from: me.id,
+        body: String(b.body || '').slice(0, 200), data: { url: b.data.url },
+        created: now(), likes: [], comments: [] };
+      S.shorts.push(s); save();
+      return send(res, 200, { short: s });
+    }
+    if (P === '/api/shorts/like' && req.method === 'POST') {
+      const s = S.shorts.find(x => x.id === +b.id);
+      if (!s) return send(res, 404, { error: 'الفيديو غير موجود' });
+      s.likes = s.likes || [];
+      s.likes = s.likes.includes(me.id) ? s.likes.filter(x => x !== me.id) : [...s.likes, me.id];
+      save();
+      return send(res, 200, { liked: s.likes.includes(me.id), likes_count: s.likes.length });
+    }
+    if (P === '/api/shorts/comment' && req.method === 'POST') {
+      const s = S.shorts.find(x => x.id === +b.id);
+      if (!s || !String(b.body || '').trim())
+        return send(res, 400, { error: 'اكتب تعليقاً' });
+      s.comments = s.comments || [];
+      s.comments.push({ from: me.id, from_name: me.name,
+        body: String(b.body).slice(0, 300), created: now() });
+      save();
+      return send(res, 200, { comments: s.comments });
+    }
+
+    /* ---------- events / translate ---------- */
+    if (P === '/api/events' && req.method === 'GET')
+      return send(res, 200, { events: S.events.slice().reverse() });
+    if (P === '/api/events' && req.method === 'POST') {
+      if (!String(b.title || '').trim()) return send(res, 400, { error: 'اكتب عنوان المناسبة' });
+      const e = { id: nextId(), from: me.id, from_name: me.name,
+        title: String(b.title).slice(0, 120), when: String(b.when || '').slice(0, 60),
+        created: now() };
+      S.events.push(e); save();
+      return send(res, 200, { event: e });
+    }
+    if (P === '/api/translate' && req.method === 'POST') {
+      const text = String(b.text || '').slice(0, 500);
+      const pair = b.to === 'en' ? 'ar|en' : 'en|ar';
+      try {
+        const r = await fetch('https://api.mymemory.translated.net/get?q=' +
+          encodeURIComponent(text) + '&langpair=' + pair,
+          { signal: AbortSignal.timeout(8000) });
+        const d = await r.json();
+        const out = d && d.responseData && d.responseData.translatedText;
+        if (!out) throw new Error('no result');
+        return send(res, 200, { translated: out });
+      } catch (e) {
+        return send(res, 502, { error: 'الترجمة ما اشتغلت الآن، جرّب بعد قليل' });
+      }
+    }
+
+    /* ---------- WebRTC calls: 1-1 and group mesh signaling ---------- */
+    if (P.startsWith('/api/call/')) {
+      const t = now();
+      for (const [id, c] of calls) {
+        if ((c.status === 'ringing' && t - c.created > 60000) || t - c.created > 3600000)
+          calls.delete(id);
+      }
+      while (signals.length && t - signals[0].created > 3600000) signals.shift();
+
+      if (P === '/api/call/start' && req.method === 'POST') {
+        if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️ أطفئه عشان تتصل' });
         const kind = b.kind === 'video' ? 'video' : 'audio';
-        if (!other || other.id === me.id)
-          return send(res, 400, { error: 'اختر شخصاً للاتصال به' });
-        const busy = [...calls.values()].some(c =>
-          (c.status === 'ringing' || c.status === 'accepted') &&
-          (c.from === other.id || c.to === other.id));
-        if (busy) return send(res, 409, { error: 'الطرف الثاني مشغول بمكالمة ثانية' });
+        let participants = [];
+        if (b.group_id) {
+          const g = S.groups.find(x => x.id === +b.group_id);
+          if (!g || !g.members.includes(me.id))
+            return send(res, 404, { error: 'المجموعة غير موجودة' });
+          participants = g.members.slice();
+        } else {
+          const other = userById(b.to);
+          if (!other || other.id === me.id)
+            return send(res, 400, { error: 'اختر شخصاً للاتصال به' });
+          if (other.airplane)
+            return send(res, 403, { error: 'الطرف الثاني في وضع الطيران ✈️' });
+          participants = [me.id, other.id];
+        }
         const call = { id: crypto.randomBytes(8).toString('hex'), from: me.id,
-          fromName: me.name, to: other.id, kind, status: 'ringing', created: now };
+          fromName: me.name, participants, kind, status: 'ringing',
+          group_id: +b.group_id || 0, created: t, accepted: [me.id], rejected: [] };
         calls.set(call.id, call);
         return send(res, 200, { call });
       }
-
-      if (url.pathname === '/api/call/respond' && req.method === 'POST') {
-        const b = await readBody(req);
+      if (P === '/api/call/respond' && req.method === 'POST') {
         const c = calls.get(String(b.callId || ''));
-        if (!c || c.to !== me.id || c.status !== 'ringing')
+        if (!c || !c.participants.includes(me.id) || c.from === me.id)
           return send(res, 404, { error: 'المكالمة غير موجودة أو انتهت' });
-        c.status = b.accept ? 'accepted' : 'rejected';
+        if (b.accept) { if (!c.accepted.includes(me.id)) c.accepted.push(me.id); }
+        else if (!c.rejected.includes(me.id)) c.rejected.push(me.id);
+        if (c.accepted.length > 1) c.status = 'accepted';
+        if (!c.group_id && !b.accept) c.status = 'rejected';
         return send(res, 200, { call: c });
       }
-
-      if (url.pathname === '/api/call/end' && req.method === 'POST') {
-        const b = await readBody(req);
+      if (P === '/api/call/end' && req.method === 'POST') {
         const c = calls.get(String(b.callId || ''));
-        if (!c || (c.from !== me.id && c.to !== me.id))
+        if (!c || !c.participants.includes(me.id))
           return send(res, 404, { error: 'المكالمة غير موجودة' });
-        if (c.status === 'ringing' || c.status === 'accepted') c.status = 'ended';
+        c.accepted = c.accepted.filter(id => id !== me.id);
+        if (c.from === me.id || c.accepted.length === 0) c.status = 'ended';
         return send(res, 200, { call: c });
       }
-
-      if (url.pathname === '/api/call/signal' && req.method === 'POST') {
-        const b = await readBody(req);
+      if (P === '/api/call/signal' && req.method === 'POST') {
         const c = calls.get(String(b.callId || ''));
-        if (!c || (c.from !== me.id && c.to !== me.id))
+        if (!c || !c.participants.includes(me.id))
           return send(res, 404, { error: 'المكالمة غير موجودة' });
+        const to = +b.to || c.participants.find(id => id !== me.id);
+        if (!c.participants.includes(to))
+          return send(res, 400, { error: 'المستقبل غير موجود في المكالمة' });
         if (!['offer', 'answer', 'ice'].includes(b.type) || b.data == null)
           return send(res, 400, { error: 'إشارة غير صحيحة' });
-        const sig = { seq: ++signalSeq, callId: c.id, from: me.id,
-          to: c.from === me.id ? c.to : c.from, type: b.type, data: b.data,
-          created: now };
+        const sig = { seq: ++signalSeq, callId: c.id, from: me.id, to,
+          type: b.type, data: b.data, created: t };
         signals.push(sig);
         return send(res, 200, { ok: true, seq: sig.seq });
       }
-
-      if (url.pathname === '/api/call/poll' && req.method === 'GET') {
+      if (P === '/api/call/poll' && req.method === 'GET') {
         const since = +url.searchParams.get('since') || 0;
-        const myCalls = [...calls.values()]
-          .filter(c => c.from === me.id || c.to === me.id);
+        const myCalls = [...calls.values()].filter(c =>
+          c.participants.includes(me.id) && !me.airplane);
         const mySignals = signals.filter(s => s.to === me.id && s.seq > since);
         return send(res, 200, { calls: myCalls, signals: mySignals, seq: signalSeq });
       }
       return send(res, 404, { error: 'غير موجود' });
     }
 
-    // static UI
-    const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-    let full = path.join(__dirname, 'public', path.basename(file));
-    if (!fs.existsSync(full)) full = path.join(__dirname, path.basename(file)); // flat upload from phone
-    if (fs.existsSync(full)) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(fs.readFileSync(full));
+    if (P === '/' || P === '/index.html') {
+      const candidates = [path.join(__dirname, 'index.html'),
+        path.join(__dirname, 'public', 'index.html')];
+      const full = candidates.find(p => fs.existsSync(p));
+      if (full) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(fs.readFileSync(full));
+      }
     }
     send(res, 404, { error: 'غير موجود' });
   } catch (e) {

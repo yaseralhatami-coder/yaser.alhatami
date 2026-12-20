@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دردشة الحطامي</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
+  header{background:#000;border-bottom:2px solid #d4af37;padding:14px;text-align:center}
+  header h1{margin:0;color:#d4af37;font-size:26px} header small{color:#cbbd8f}
+  main{max-width:560px;margin:auto;padding:14px}
+  input,button{width:100%;padding:13px;margin:6px 0;border-radius:12px;font-size:17px}
+  input{background:#1d1d1d;border:1px solid #555;color:#fff}
+  button{background:#d4af37;color:#000;border:0;font-weight:bold;cursor:pointer}
+  button.ghost{background:#222;color:#d4af37;border:1px solid #d4af37}
+  .card{background:#1a1a1a;border:1px solid #3a3220;border-radius:16px;padding:16px;margin:12px 0}
+  .user{display:flex;justify-content:space-between;align-items:center;background:#1d1d1d;
+    border:1px solid #3a3220;border-radius:14px;padding:14px;margin:8px 0;cursor:pointer;font-size:18px}
+  .dot{width:11px;height:11px;border-radius:50%;background:#666;display:inline-block;margin-inline-end:7px}
+  .dot.on{background:#35d05a}.badge{background:#d4af37;color:#000;border-radius:50%;padding:2px 9px;font-weight:bold}
+  #msgs{display:flex;flex-direction:column;gap:8px;min-height:45vh;padding:10px 0}
+  .m{max-width:82%;padding:10px 13px;border-radius:16px;background:#262626;line-height:1.5;word-break:break-word}
+  .m.me{align-self:flex-start;background:#4a3d14}.m small{display:block;color:#cbbd8f;font-size:12px;margin-top:4px}
+  .row{display:flex;gap:8px}.row input{flex:1}.row button{width:auto;padding:13px 20px}
+  .err{color:#ff8a8a;min-height:22px}.muted{color:#cbbd8f;font-size:14px}
+  .hidden{display:none}.eye{position:relative}.eye button{position:absolute;left:4px;top:8px;width:auto;
+    background:none;color:#d4af37;padding:6px}
+  .chatbar{display:flex;align-items:center;gap:10px;background:#000;border:1px solid #3a3220;
+    border-radius:16px;padding:10px 14px;margin:12px 0;position:relative}
+  .chatbar .who{flex:1}.chatbar button{width:auto;margin:0;padding:10px 14px}
+  .callmenu{position:absolute;top:64px;inset-inline-end:10px;background:#1d1d1d;
+    border:1px solid #d4af37;border-radius:14px;padding:8px;z-index:20;min-width:230px}
+  .callmenu button{display:block;width:100%;text-align:right;background:#262626;color:#f5eeda;margin:4px 0}
+  #callOverlay{position:fixed;inset:0;background:#000;z-index:50;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center}
+  #callOverlay.hidden{display:none}
+  #remoteVideo{width:100%;max-width:520px;max-height:55vh;background:#1a1a1a;border-radius:18px}
+  #localVideo{width:110px;border-radius:12px;border:2px solid #d4af37;background:#222}
+  .callbtns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .callbtns button{width:auto;padding:14px 22px;border-radius:50px}
+  button.danger{background:#c0392b;color:#fff}button.ok{background:#27ae60;color:#fff}
+</style>
+</head>
+<body>
+<header><h1>✦ الحطامي ✦</h1><small>ALHATAMI — دردشة الحطامي</small></header>
+<main>
+  <section id="auth" class="card">
+    <h2 id="authTitle">تسجيل الدخول</h2>
+    <div id="regFields" class="hidden">
+      <input id="name" placeholder="اسمك">
+      <input id="phone" placeholder="رقم الجوال مع مفتاح الدولة، مثال +9665..." inputmode="tel">
+      <input id="email" placeholder="البريد الإلكتروني" inputmode="email">
+      <input id="username" placeholder="اسم المستخدم، مثال yaser">
+      <p class="muted">يكفي واحد من الرقم أو البريد أو اسم المستخدم.</p>
+    </div>
+    <input id="identifier" placeholder="رقم الجوال أو البريد أو اسم المستخدم">
+    <div class="eye"><input id="password" type="password" placeholder="كلمة المرور (8 على الأقل)">
+      <button type="button" onclick="togglePw()" aria-label="إظهار كلمة المرور">👁</button></div>
+    <p class="err" id="err"></p>
+    <button id="mainBtn" onclick="submitAuth()">دخول</button>
+    <button class="ghost" onclick="switchMode()" id="switchBtn">عندي حساب جديد؟ إنشاء حساب</button>
+  </section>
+
+  <section id="home" class="hidden">
+    <div class="card"><b id="meName"></b> <span class="muted">— أهلاً بك في دردشة الحطامي</span>
+      <button class="ghost" onclick="logout()">تسجيل الخروج</button></div>
+    <h3>المسجلون</h3><div id="users"></div>
+    <p class="muted">إذا القائمة فاضية، أنت أول المسجلين. ابعث الرابط لأمك وأصحابك يسجلون.</p>
+  </section>
+
+  <section id="chat" class="hidden">
+    <div class="chatbar">
+      <button class="ghost" onclick="backHome()" aria-label="رجوع">→</button>
+      <div class="who"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
+      <button onclick="toggleCallMenu()" aria-label="اتصال">📞 ▾</button>
+      <div id="callMenu" class="callmenu hidden">
+        <button onclick="startCall('audio')">📞 مكالمة صوتية</button>
+        <button onclick="startCall('video')">🎥 مكالمة فيديو</button>
+      </div>
+    </div>
+    <div id="msgs"></div>
+    <div class="row"><input id="body" placeholder="اكتب رسالتك" oninput="typing()">
+      <button onclick="sendMsg()">إرسال</button></div>
+  </section>
+</main>
+
+<div id="callOverlay" class="hidden">
+  <h2 id="callTitle" style="color:#d4af37;margin:0"></h2>
+  <div class="muted" id="callState"></div>
+  <video id="remoteVideo" autoplay playsinline></video>
+  <video id="localVideo" autoplay playsinline muted></video>
+  <div class="callbtns" id="incomingBtns">
+    <button class="ok" onclick="answerCall(true)">✅ قبول</button>
+    <button class="danger" onclick="answerCall(false)">❌ رفض</button>
+  </div>
+  <div class="callbtns hidden" id="inCallBtns">
+    <button class="ghost" id="muteBtn" onclick="toggleMute()">🔇 كتم</button>
+    <button class="ghost hidden" id="camBtn" onclick="toggleCam()">📷 الكاميرا</button>
+    <button class="danger" onclick="endCall()">📴 إنهاء</button>
+  </div>
+</div>
+
+<script>
+let token=localStorage.getItem('hatami_token')||'', me=null, other=null, mode='login', timer=null;
+const $=id=>document.getElementById(id);
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{'Content-Type':'application/json',
+  ...(token?{Authorization:'Bearer '+token}:{})}});const d=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error||'حدث خطأ');return d;}
+function togglePw(){const p=$('password');p.type=p.type==='password'?'text':'password';}
+function switchMode(){mode=mode==='login'?'register':'login';
+  $('regFields').classList.toggle('hidden',mode==='login');
+  $('identifier').classList.toggle('hidden',mode==='register');
+  $('authTitle').textContent=mode==='login'?'تسجيل الدخول':'إنشاء حساب';
+  $('mainBtn').textContent=mode==='login'?'دخول':'إنشاء حسابي';
+  $('switchBtn').textContent=mode==='login'?'عندي حساب جديد؟ إنشاء حساب':'عندي حساب، تسجيل الدخول';}
+async function submitAuth(){$('err').textContent='';try{
+  const d=mode==='login'
+    ?await api('/api/login',{method:'POST',body:JSON.stringify({identifier:$('identifier').value,password:$('password').value})})
+    :await api('/api/register',{method:'POST',body:JSON.stringify({name:$('name').value,phone:$('phone').value,
+        email:$('email').value,username:$('username').value,password:$('password').value})});
+  token=d.token;localStorage.setItem('hatami_token',token);me=d.user;showHome();
+}catch(e){$('err').textContent=e.message;}}
+function show(id){['auth','home','chat'].forEach(x=>$(x).classList.toggle('hidden',x!==id));}
+async function showHome(){show('home');$('meName').textContent=me.name;await loadUsers();
+  clearInterval(timer);timer=setInterval(loadUsers,5000);startCallPoll();}
+async function loadUsers(){try{const d=await api('/api/users');
+  $('users').innerHTML=d.users.map(u=>`<div class="user" onclick="openChat(${u.id},'${u.name.replace(/'/g,'')}')">
+    <span><span class="dot ${u.online?'on':''}"></span>${u.name}
+    <small class="muted">${u.online?'متصل الآن':'غير متصل'}</small></span>
+    ${u.unread?`<span class="badge">${u.unread}</span>`:''}</div>`).join('')||'<p class="muted">لا أحد بعد</p>';
+}catch(e){logout();}}
+async function openChat(id,name){other={id,name};show('chat');$('chatName').textContent=name;
+  await loadMsgs();clearInterval(timer);timer=setInterval(loadMsgs,3000);}
+async function loadMsgs(){if(!other)return;try{const d=await api('/api/messages?with='+other.id);
+  $('chatStatus').textContent=d.typing?'يكتب الآن…':(d.with.online?'متصل الآن':'غير متصل');
+  $('msgs').innerHTML=d.messages.map(m=>`<div class="m ${m.from===me.id?'me':''}">${escapeHtml(m.body)}
+    <small>${new Date(m.created).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'})}
+    ${m.from===me.id?(m.read?' ✓✓':' ✓'):''}</small></div>`).join('');
+  window.scrollTo(0,document.body.scrollHeight);}catch(e){}}
+function escapeHtml(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+let lastTyping=0;
+function typing(){if(Date.now()-lastTyping>2500){lastTyping=Date.now();
+  api('/api/typing',{method:'POST',body:JSON.stringify({to:other.id})}).catch(()=>{});}}
+async function sendMsg(){const body=$('body').value.trim();if(!body)return;$('body').value='';
+  await api('/api/messages',{method:'POST',body:JSON.stringify({to:other.id,body})});loadMsgs();}
+$('body').addEventListener('keydown',e=>{if(e.key==='Enter')sendMsg();});
+function backHome(){other=null;showHome();}
+function logout(){token='';localStorage.removeItem('hatami_token');clearInterval(timer);
+  clearInterval(callTimer);cleanupCall();show('auth');}
+
+/* ---------- WebRTC voice/video calls ---------- */
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'}]};
+let pc=null,localStream=null,call=null,callTimer=null,signalSince=0,pendingIce=[];
+function toggleCallMenu(){$('callMenu').classList.toggle('hidden');}
+function startCallPoll(){if(callTimer||!token)return;pollCalls();
+  callTimer=setInterval(pollCalls,1500);}
+async function pollCalls(){if(!token)return;try{
+  const d=await api('/api/call/poll?since='+signalSince);signalSince=d.seq;
+  for(const c of d.calls) await onCallState(c);
+  for(const s of d.signals) await onSignal(s);
+}catch(e){}}
+async function onCallState(c){
+  if(c.to===me.id&&c.status==='ringing'&&!call){
+    call={...c,peerName:c.fromName||'مكالمة واردة',incoming:true};
+    showCall(call.peerName,(c.kind==='video'?'🎥 مكالمة فيديو واردة':'📞 مكالمة صوتية واردة'),true);
+  }else if(call&&c.id===call.id){
+    if(c.status==='accepted'&&!call.incoming&&!pc) await makeOffer();
+    if(c.status==='rejected'){$('callState').textContent='رفض المكالمة';setTimeout(cleanupCall,1500);}
+    if(c.status==='ended'){$('callState').textContent='انتهت المكالمة';setTimeout(cleanupCall,1200);}
+  }}
+async function onSignal(s){
+  if(!call||s.callId!==call.id)return;
+  if(s.type==='offer'){await ensurePc();await pc.setRemoteDescription(s.data);
+    for(const i of pendingIce)await pc.addIceCandidate(i).catch(()=>{});pendingIce=[];
+    const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+    await sendSignal('answer',ans);$('callState').textContent='متصل';}
+  else if(s.type==='answer'&&pc){await pc.setRemoteDescription(s.data);
+    for(const i of pendingIce)await pc.addIceCandidate(i).catch(()=>{});pendingIce=[];
+    $('callState').textContent='متصل';}
+  else if(s.type==='ice'){if(pc&&pc.remoteDescription)await pc.addIceCandidate(s.data).catch(()=>{});
+    else pendingIce.push(s.data);}}
+function sendSignal(type,data){return api('/api/call/signal',{method:'POST',
+  body:JSON.stringify({callId:call.id,type,data})});}
+async function getMedia(kind){
+  localStream=await navigator.mediaDevices.getUserMedia(
+    {audio:true,video:kind==='video'?{facingMode:'user'}:false});
+  $('localVideo').srcObject=localStream;
+  $('localVideo').classList.toggle('hidden',kind!=='video');
+  $('remoteVideo').classList.toggle('hidden',kind!=='video');
+  $('camBtn').classList.toggle('hidden',kind!=='video');}
+async function ensurePc(){
+  if(pc)return;pc=new RTCPeerConnection(ICE);
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  pc.ontrack=e=>{$('remoteVideo').srcObject=e.streams[0];};
+  pc.onicecandidate=e=>{if(e.candidate)sendSignal('ice',e.candidate.toJSON()).catch(()=>{});};}
+async function makeOffer(){await ensurePc();
+  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  await sendSignal('offer',offer);$('callState').textContent='جارٍ الاتصال…';}
+function showCall(name,state,incoming){
+  $('callOverlay').classList.remove('hidden');$('callTitle').textContent=name;
+  $('callState').textContent=state;
+  $('incomingBtns').classList.toggle('hidden',!incoming);
+  $('inCallBtns').classList.toggle('hidden',incoming);}
+async function startCall(kind){$('callMenu').classList.add('hidden');
+  if(call)return alert('عندك مكالمة شغالة');
+  try{await getMedia(kind);
+    const d=await api('/api/call/start',{method:'POST',
+      body:JSON.stringify({to:other.id,kind})});
+    call={...d.call,peerName:other.name,incoming:false};
+    showCall(other.name,'يرنّ… انتظر يقبل',false);
+  }catch(e){cleanupCall();alert(e.name==='NotAllowedError'
+    ?'اسمح بالميكروفون والكاميرا من المتصفح عشان تتصل':e.message);}}
+async function answerCall(accept){
+  try{if(accept)await getMedia(call.kind);
+    await api('/api/call/respond',{method:'POST',
+      body:JSON.stringify({callId:call.id,accept})});
+    if(accept)showCall(call.peerName,'جارٍ الاتصال…',false);else cleanupCall();
+  }catch(e){cleanupCall();alert(e.name==='NotAllowedError'
+    ?'اسمح بالميكروفون والكاميرا من المتصفح عشان ترد':e.message);}}
+async function endCall(){const id=call&&call.id;cleanupCall();
+  if(id)api('/api/call/end',{method:'POST',body:JSON.stringify({callId:id})}).catch(()=>{});}
+function cleanupCall(){call=null;pendingIce=[];
+  if(pc){pc.close();pc=null;}
+  if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+  $('remoteVideo').srcObject=null;$('localVideo').srcObject=null;
+  $('callOverlay').classList.add('hidden');}
+function toggleMute(){if(!localStream)return;
+  const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
+  $('muteBtn').textContent=t.enabled?'🔇 كتم':'🔊 إلغاء الكتم';}
+function toggleCam(){if(!localStream)return;
+  const t=localStream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
+  $('camBtn').textContent=t.enabled?'📷 الكاميرا':'🚫 الكاميرا مطفية';}
+(async()=>{if(token){try{me=(await api('/api/me')).user;showHome();}catch(e){logout();}}})();
+</script>
+</body>
+</html>

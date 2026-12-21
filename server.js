@@ -190,19 +190,27 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-async function auth(req) {
-  const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+function cookieToken(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)hatami_session=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+async function auth(req, touch = true) {
+  const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || cookieToken(req);
   if (!t) return null;
   const s = S.sessions.find(x => x.token_hash === sha(t));
   if (!s) return null;
   const u = userById(s.user_id);
-  if (u) { u.last_seen = now(); }
+  // فحص إشعارات التطبيق المثبت لا يجعل المستخدم "متصلاً" وهو مسكّر التطبيق
+  if (u && touch) { u.last_seen = now(); }
   return u;
 }
 function newSession(res, user, extra) {
   const token = crypto.randomBytes(32).toString('hex');
   S.sessions.push({ token_hash: sha(token), user_id: user.id, created: now() });
   save();
+  // كوكي جلسة تقرأه خدمة الإشعارات في التطبيق المثبت (CookieManager)
+  res.setHeader('Set-Cookie', 'hatami_session=' + token +
+    '; Path=/; Max-Age=31536000; Secure; SameSite=Lax');
   send(res, 200, { token, user: publicUser(user, user.id), ...(extra || {}) });
 }
 
@@ -400,6 +408,48 @@ const server = http.createServer(async (req, res) => {
       S.sessions = S.sessions.filter(s => s.user_id !== user.id);
       save();
       return newSession(res, user);
+    }
+
+    /* ---------- فحص إشعارات التطبيق المثبت (APK) ----------
+       خدمة أندرويد الأمامية تفحص كل ثوانٍ بكوكي الجلسة، فتصل الرسالة
+       والمكالمة بإشعار نظام ورنة والتطبيق مسكّر، دون كروم ودون Push. */
+    if (P === '/api/notify-check' && req.method === 'GET') {
+      const meN = await auth(req, false);
+      if (!meN) return send(res, 401, { error: 'سجّل دخول أولاً' });
+      if (meN.airplane) return send(res, 200,
+        { unread: 0, latest: null, incoming_call: null, airplane: true });
+      const t = now();
+      const unreadMsgs = S.messages.filter(m => m.from !== meN.id && !m.deleted &&
+        !(m.read_by || []).includes(meN.id) && msgVisible(m, meN.id) &&
+        // تخصّني: فردية لي، أو مجموعة أنا فيها، أو قناة أتابعها
+        ((m.to === meN.id && !m.group_id && !m.channel) ||
+         (m.group_id && (S.groups.find(g => g.id === m.group_id) || { members: [] })
+           .members.includes(meN.id)) ||
+         (m.channel && S.follows.includes(meN.id))) &&
+        !(S.chatState[meN.id + ':' + chatKeyOf(m, meN.id)] || {}).muted &&
+        !isBlocked(meN.id, m.from));
+      const last = unreadMsgs[unreadMsgs.length - 1];
+      const key = last ? chatKeyOf(last, meN.id) : '';
+      const title = !last ? '' : last.channel ? '📢 قناة الحطامي'
+        : last.group_id
+          ? ((S.groups.find(g => g.id === last.group_id) || {}).name || 'مجموعة') +
+            ' — ' + ((userById(last.from) || {}).name || '')
+          : ((userById(last.from) || {}).name || 'دردشة الحطامي');
+      let incoming = null;
+      for (const c of calls.values()) {
+        if (c.status === 'ringing' && c.from !== meN.id &&
+            c.participants.includes(meN.id) &&
+            !c.accepted.includes(meN.id) && !c.rejected.includes(meN.id) &&
+            t - c.created < 60000) {
+          incoming = { id: c.id, from_name: c.fromName, kind: c.kind,
+            group_id: c.group_id || 0, created: c.created };
+          break;
+        }
+      }
+      return send(res, 200, { unread: unreadMsgs.length,
+        latest: last ? { id: last.id, title,
+          body: kindLabel(last).slice(0, 120), created: last.created, key } : null,
+        incoming_call: incoming, server_time: t });
     }
 
     const me = await auth(req);

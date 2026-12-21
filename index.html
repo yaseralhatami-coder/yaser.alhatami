@@ -351,6 +351,11 @@
 let token=localStorage.getItem('hatami_token')||'', me=null, chat=null, mode='login',
   timer=null, replyTo=0, burnMode=false, burnCache={}, chatsCache=[];
 const $=id=>document.getElementById(id);
+// كوكي الجلسة: تقرأه خدمة إشعارات التطبيق المثبت فتصل الإشعارات والرنة والتطبيق مسكر
+function syncCookie(){document.cookie=token
+  ?'hatami_session='+token+'; Path=/; Max-Age=31536000; Secure; SameSite=Lax'
+  :'hatami_session=; Path=/; Max-Age=0; Secure; SameSite=Lax';}
+syncCookie();
 const esc=s=>{const d=document.createElement('div');d.textContent=s??'';return d.innerHTML;};
 async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{'Content-Type':'application/json',
   ...(token?{Authorization:'Bearer '+token}:{})}});const d=await r.json().catch(()=>({}));
@@ -382,7 +387,7 @@ async function submitAuth(){$('err').textContent='';try{
         email:$('email').value,username:$('username').value,password:$('password').value});
   if(d.need_pin){$('pin').classList.remove('hidden');
     $('err').textContent='اكتب الرقم السري (التحقق بخطوتين) واضغط دخول';return;}
-  token=d.token;localStorage.setItem('hatami_token',token);me=d.user;initPush();
+  token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;initPush();
   if(d.recovery_code)alert('رمز الاستعادة: '+d.recovery_code+'\nاحفظه عندك، به تستعيد كلمة المرور. لا ترسله لأحد.');
   showTab('chats');
 }catch(e){$('err').textContent=e.message;}}
@@ -391,9 +396,9 @@ async function resetPassword(){
   const recovery=prompt('رمز الاستعادة (10 أرقام)');if(!recovery)return;
   const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
   try{const d=await post('/api/reset-password',{identifier,recovery,password});
-    token=d.token;localStorage.setItem('hatami_token',token);me=d.user;showTab('chats');
+    token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');
     alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
-function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_token');
+function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
   clearInterval(timer);clearInterval(callTimer);callTimer=null;cleanupCall();
   $('tabs').classList.add('hidden');show('auth');}
 function show(id){['auth','home','chat','statusSec','shortsSec','updatesSec',
@@ -581,7 +586,7 @@ async function openSettings(){
     <button class="ghost" onclick="setPin(${u.has_pin})">${u.has_pin?'🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 تفعيل التحقق بخطوتين'}</button>
     <button class="ghost" onclick="toggleTheme()">${u.theme==='light'?'🌙 وضع الليل':'☀️ وضع النهار'}</button>
     <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
-    <p class="muted">الإشعار الحقيقي (Push) يشتغل في كروم/تطبيق مثبّت من المتصفح حتى والتطبيق مسكر. داخل APK (WebView) غالباً ما يدعمه النظام، فيوصلك الصوت والاهتزاز والرنة والتطبيق مفتوح أو في الخلفية.
+    <p class="muted">في التطبيق المثبّت (APK 1.2) الإشعار والرنة يصلان من التطبيق نفسه حتى وهو مسكّر، بشرط السماح بالإشعارات وعدم إيقاف التطبيق من إعدادات الجوال. وفي كروم يصل إشعار Push بعد التفعيل.
       الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
     <button onclick="logout()">تسجيل الخروج</button>
     <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
@@ -668,14 +673,14 @@ function notify(title,body){beep();if(navigator.vibrate)navigator.vibrate([200,1
 async function enableNotifications(){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
   if(!('Notification' in window))
-    return alert('هذا التطبيق (WebView) ما يدعم إشعارات النظام والتطبيق مسكر. صوت التنبيه والاهتزاز والرنة يشتغلان والتطبيق مفتوح. للإشعار والتطبيق مسكر افتح رابط التطبيق في كروم وفعّل الإشعارات هناك.');
+    return alert('إشعارات التطبيق المثبّت تشتغل من خدمة التطبيق نفسه ✅ اسمح بالإشعارات إذا طلبها الجوال، ولا توقف التطبيق من إعدادات البطارية.');
   const p=await Notification.requestPermission();
   if(p!=='granted')
     return alert('ما سمحت بالإشعارات. صوت التنبيه والاهتزاز والرنة يشتغلان والتطبيق مفتوح.');
   try{await subscribePush();
     alert('تم تفعيل الإشعارات ✅ حتى والتطبيق مسكر (في هذا المتصفح). جرّب زر إشعار تجريبي في الإعدادات.');
   }catch(e){
-    alert('الإشعارات شغالة والتطبيق مفتوح أو في الخلفية، لكن Push والتطبيق مسكر ما يدعمه هذا المتصفح/التطبيق. افتح الرابط في كروم أندرويد وفعّلها هناك.');}}
+    alert('الإشعارات شغالة والتطبيق مفتوح أو في الخلفية. في التطبيق المثبّت تصل من خدمته حتى وهو مسكّر.');}}
 let knownUnread={},firstLoad=true;
 function checkNewMessages(chats){let total=0;
   for(const c of chats){total+=c.unread||0;

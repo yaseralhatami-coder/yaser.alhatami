@@ -604,6 +604,25 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { count: users.length, users });
     }
 
+    /* ---------- فريق الدعم: مدخله في الإعدادات فقط (v16) ----------
+       اسم المدير يظهر للناس كما هو بلا لاحقة «(فريق الدعم)» في قائمة
+       المحادثات أو أي مكان؛ من يحتاج مساعدة يفتح الإعدادات ويضغط
+       «فريق الدعم» فيُفتح له كلامه مع صاحب التطبيق. لا رقم ولا بريد. */
+    if (P === '/api/support/open' && req.method === 'POST') {
+      const admin = userById(adminId());
+      if (!admin) return send(res, 404, { error: 'فريق الدعم غير متاح بعد' });
+      if (me.id === admin.id)
+        return send(res, 200, { ok: true, is_admin: true,
+          user: publicUser(admin, me.id) });
+      S.contacts = S.contacts || [];
+      if (!isContact(me.id, admin.id))
+        S.contacts.push({ owner: me.id, contact: admin.id,
+          source: 'support', created: now() });
+      save();
+      return send(res, 200, { ok: true, is_admin: false,
+        key: 'u' + admin.id, user: publicUser(admin, me.id) });
+    }
+
     /* ---------- users / chats list ---------- */
     if (P === '/api/users') {
       const q = String(url.searchParams.get('q') || '').trim();
@@ -679,7 +698,7 @@ const server = http.createServer(async (req, res) => {
       for (const u of S.users.filter(u => u.id !== me.id && isKnown(me.id, u.id))) {
         const key = 'u' + u.id;
         chats.push({ key, type: 'user', user: publicUser(u, me.id),
-          name: u.id === adminId() && me.id !== adminId() ? u.name + ' (فريق الدعم)' : u.name,
+          name: u.name,
           unread: unreadFor(key), last: lastFor(key),
           blocked: isBlocked(me.id, u.id), ...state(key) });
       }
@@ -1144,7 +1163,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=15', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=16', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

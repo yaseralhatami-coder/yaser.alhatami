@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>دردشة الحطامي</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#000000">
@@ -163,6 +163,34 @@
     height:46px;min-height:46px;max-height:46px;padding:0;font-size:19px;
     line-height:1;display:flex;align-items:center;justify-content:center}
   .composer .round.hidden{display:none!important}
+
+  /* داخل المحادثة مثل واتساب: الشريط العلوي ومكان الكتابة ثابتان،
+     والرسائل وحدها تمرر في الوسط، والتبويبات السفلية مخفية */
+  body.in-chat{height:100vh;height:100dvh;overflow:hidden}
+  body.in-chat main{padding:0}
+  body.in-chat #tabs{display:none!important}
+  #chat:not(.hidden){position:fixed;top:0;bottom:0;left:0;right:0;
+    width:100%;max-width:580px;height:100vh;height:100dvh;margin:0 auto;
+    display:flex;flex-direction:column;z-index:36;background:#111;
+    padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+  body.light #chat:not(.hidden){background:#f7f3e8}
+  #chat .chatbar{position:relative;top:auto;flex:0 0 auto;margin:0 0 8px}
+  #chat #chatSearch,#chat #replyBar{flex:0 0 auto}
+  #chat #msgs{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+    overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  #chat #picker,#chat #msgActions{flex:0 1 auto;min-height:0;
+    max-height:38vh;max-height:38dvh;overflow-y:auto;margin:8px 0 0}
+  #chat .composer{position:relative;bottom:auto;flex:0 0 auto;
+    padding:8px 0 0;background:transparent}
+  /* chat-watermark: شعار الحطامي خفيف خلف رسائل كل محادثة */
+  #msgs::before{content:"✦ الحطامي ✦\A ALHATAMI";white-space:pre;
+    position:fixed;top:50%;left:50%;z-index:0;pointer-events:none;
+    transform:translate(-50%,-50%) rotate(-16deg);text-align:center;
+    font-size:clamp(38px,11vw,64px);font-weight:800;line-height:1.35;
+    letter-spacing:2px;color:rgba(212,175,55,.07);user-select:none}
+  body.light #msgs::before{color:rgba(122,90,0,.08)}
+  #msgs>*{position:relative;z-index:1}
+  #chat .chatbar,#chat .composer{z-index:2}
 </style>
 </head>
 <body>
@@ -404,7 +432,19 @@ function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_tok
 function show(id){['auth','home','chat','statusSec','shortsSec','updatesSec',
   'communitiesSec','callsSec'].forEach(x=>
   $(x).classList.toggle('hidden',x!==id));
-  $('appHeader').classList.toggle('hidden',id!=='auth');}
+  $('appHeader').classList.toggle('hidden',id!=='auth');
+  document.body.classList.toggle('in-chat',id==='chat');
+  $('tabs').classList.toggle('hidden',id==='chat'||id==='auth');
+  syncChatHeight();}
+// مكان الكتابة فوق لوحة المفاتيح: ارتفاع المحادثة على قد الشاشة الظاهرة
+function syncChatHeight(){const el=$('chat');if(!el)return;
+  if(el.classList.contains('hidden')){el.style.height='';el.style.top='';return;}
+  const vv=window.visualViewport;
+  if(vv){el.style.height=vv.height+'px';el.style.top=vv.offsetTop+'px';}}
+if(window.visualViewport){visualViewport.addEventListener('resize',syncChatHeight);
+  visualViewport.addEventListener('scroll',syncChatHeight);}
+window.addEventListener('resize',syncChatHeight);
+window.addEventListener('orientationchange',syncChatHeight);
 function showTab(tab){
   $('tabs').classList.remove('hidden');
   const tabKey={chats:'chats',updates:'updates',status:'updates',
@@ -841,7 +881,7 @@ $('fileInput').addEventListener('change',async e=>{
 /* ---------- chat ---------- */
 async function openChat(key,name){
   chat={key,name};burnCache={};replyTo=0;burnMode=false;updateBurnBtn();
-  show('chat');$('tabs').classList.remove('hidden');window.scrollTo(0,0);
+  msgsStickBottom=true;show('chat');window.scrollTo(0,0);
   $('chatName').textContent=name;
   $('callBtns').classList.toggle('hidden',key==='channel'||key==='self');
   const ci=chatsCache.find(c=>c.key===key)||{};
@@ -937,7 +977,7 @@ function renderMsg(m){
     <span class="meta">${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
     ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}
     ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${m.read?'✓✓':'✓'}</span>`:''}</span></div>`;}
-let lastMsgs=[];
+let lastMsgs=[], msgsStickBottom=true;
 async function loadMsgs(){if(!chat)return;try{
   const q=$('chatSearch').classList.contains('hidden')?'':$('chatSearch').value;
   const d=await api('/api/messages?key='+chat.key+(q?'&q='+encodeURIComponent(q):''));
@@ -953,8 +993,14 @@ async function loadMsgs(){if(!chat)return;try{
     ...Object.values(burnCache).filter(m=>!ids.has(m.id))]
     .sort((a,b)=>a.id-b.id);
   lastMsgs=merged;
-  $('msgs').innerHTML=merged.map(renderMsg).join('')||
+  const box=$('msgs');
+  const atBottom=msgsStickBottom||
+    box.scrollHeight-box.scrollTop-box.clientHeight<90;
+  const oldTop=box.scrollTop;
+  box.innerHTML=merged.map(renderMsg).join('')||
     '<p class="muted">لا رسائل بعد، ابدأ الكلام</p>';
+  box.scrollTop=atBottom?box.scrollHeight:oldTop;
+  msgsStickBottom=false;
 }catch(e){}}
 async function votePoll(id,choice){await post('/api/poll/vote',{id,choice});loadMsgs();}
 let lastTyping=0;
@@ -963,7 +1009,7 @@ function typing(){if(chat&&Date.now()-lastTyping>2500){lastTyping=Date.now();
 async function sendKind(kind,body,data,extra){
   try{await post('/api/messages',{key:chat.key,kind,body,data,
     reply_to:replyTo,burn:burnMode,...(extra||{})});
-    replyTo=0;$('replyBar').classList.add('hidden');loadMsgs();beepSend();
+    replyTo=0;$('replyBar').classList.add('hidden');msgsStickBottom=true;loadMsgs();beepSend();
   }catch(e){alert(e.message);}}
 function beepSend(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
   const o=audioCtx.createOscillator(),g=audioCtx.createGain();

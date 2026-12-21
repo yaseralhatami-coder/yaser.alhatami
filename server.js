@@ -10,7 +10,9 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const MAX_USERS = parseInt(process.env.MAX_USERS || '10', 10);
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
-const MAX_BODY = 9000000; // ~9MB: صور مضغوطة/صوت/ملف صغير/فيديو قصير
+const MAX_BODY = 17500000; // ~17.5MB: يكفي فيديو حالة 90 ثانية بعد الضغط (حدّه 12MB)
+const STATUS_VIDEO_MAX_SECONDS = 90; // دقيقة ونصف
+const STATUS_VIDEO_MAX_DATA = 16000000; // data URL لفيديو ~12MB كحد أقصى
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -127,7 +129,10 @@ function publicUser(u, meId) {
   return { id: u.id, name: u.name, username: u.username || null,
     // خصوصية: رقم الهاتف والبريد لا يظهران لأي أحد غير صاحب الحساب
     phone: self ? (u.phone || null) : null,
-    email: self ? (u.email || null) : null, avatar: u.avatar || '',
+    email: self ? (u.email || null) : null,
+    // خصوصية الصورة: صاحبها يشوفها دائماً، والباقون فقط إذا ما أطفأ «إظهار صورتي للآخرين»
+    avatar: (self || !u.hide_avatar) ? (u.avatar || '') : '',
+    show_avatar: !u.hide_avatar,
     online: !hide && now() - (+u.last_seen || 0) < 20000 && !u.airplane,
     last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId() };
 }
@@ -184,9 +189,11 @@ function send(res, code, obj) {
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let s = '';
-    req.on('data', c => { s += c; if (s.length > MAX_BODY) req.destroy(); });
-    req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); } });
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length;
+      if (size > MAX_BODY) { req.destroy(); return; } chunks.push(c); });
+    req.on('end', () => { const s = Buffer.concat(chunks).toString('utf8');
+      try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
 }
@@ -379,7 +386,7 @@ const server = http.createServer(async (req, res) => {
       const recovery = String(crypto.randomInt(1000000000, 9999999999));
       const user = { id: nextId(), name, phone, email, username,
         pass_hash: hashPassword(password), last_seen: now(), created: now(),
-        pin_hash: '', airplane: 0, airplane_since: 0, hide_last_seen: 0,
+        pin_hash: '', airplane: 0, airplane_since: 0, hide_last_seen: 0, hide_avatar: 0,
         avatar: '', recovery_hash: sha(recovery), theme: 'dark' };
       S.users.push(user); save();
       return newSession(res, user, { recovery_code: recovery });
@@ -458,6 +465,7 @@ const server = http.createServer(async (req, res) => {
 
     if (P === '/api/me') return send(res, 200, { user: { ...publicUser(me, me.id),
       airplane: !!me.airplane, hide_last_seen: !!me.hide_last_seen,
+      show_avatar: !me.hide_avatar, hide_avatar: !!me.hide_avatar,
       has_pin: !!me.pin_hash, theme: me.theme || 'dark' } });
 
     if (P === '/api/profile' && req.method === 'POST') {
@@ -472,6 +480,8 @@ const server = http.createServer(async (req, res) => {
       if (b.email !== undefined) me.email = norm(b.email) || null;
       if (b.avatar !== undefined) me.avatar = String(b.avatar).slice(0, 300000);
       if (b.hide_last_seen !== undefined) me.hide_last_seen = b.hide_last_seen ? 1 : 0;
+      if (b.show_avatar !== undefined) me.hide_avatar = b.show_avatar ? 0 : 1;
+      if (b.hide_avatar !== undefined) me.hide_avatar = b.hide_avatar ? 1 : 0;
       if (b.theme) me.theme = b.theme === 'light' ? 'light' : 'dark';
       save();
       return send(res, 200, { user: publicUser(me, me.id) });
@@ -825,10 +835,21 @@ const server = http.createServer(async (req, res) => {
     if (P === '/api/status' && req.method === 'POST') {
       const days = [1, 2, 7].includes(+b.days) ? +b.days : 1;
       const kind = ['text','image','video','poll'].includes(b.kind) ? b.kind : 'text';
-      if (JSON.stringify(b.data || {}).length > 6000000)
+      const dataLen = JSON.stringify(b.data || {}).length;
+      if (kind === 'video') {
+        const dur = +(b.data || {}).duration || 0;
+        if (dur > STATUS_VIDEO_MAX_SECONDS + 0.5)
+          return send(res, 413, { error: 'فيديو الحالة حتى دقيقة ونصف (90 ثانية) فقط' });
+        if (dataLen > STATUS_VIDEO_MAX_DATA)
+          return send(res, 413, { error: 'فيديو الحالة كبير: الحد 12MB بعد الضغط، جرّب فيديو أقصر أو أخف' });
+      } else if (dataLen > 6000000)
         return send(res, 413, { error: 'الملف كبير على التجربة المجانية' });
       const s = { id: nextId(), from: me.id, kind,
-        body: String(b.body || '').slice(0, 500), data: b.data || {},
+        body: String(b.body || '').slice(0, 500),
+        data: kind === 'video'
+          ? { url: String((b.data || {}).url || ''),
+              duration: Math.min(STATUS_VIDEO_MAX_SECONDS, +(b.data || {}).duration || 0) }
+          : (b.data || {}),
         created: now(), expires: now() + days * 86400000, votes: {} };
       if (kind === 'poll') s.data = { question: s.body,
         options: ((b.data || {}).options || []).slice(0, 4).map(String) };

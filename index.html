@@ -34,7 +34,11 @@
   .m .react{font-size:15px}
   .row{display:flex;gap:7px;align-items:center}.row input{flex:1}.row button{width:auto;padding:12px 16px}
   .err{color:#ff8a8a;min-height:22px}.muted{color:#cbbd8f;font-size:14px}
-  .hidden{display:none!important}.eye{position:relative}.eye button{position:absolute;left:4px;top:7px;width:auto;background:none;color:#d4af37;padding:6px}
+  .hidden{display:none!important}
+  .auth-row{display:flex;gap:7px;align-items:center}
+  .auth-row select{flex:1;min-width:0}
+  .auth-row label{flex:0 0 auto;color:#cbbd8f;font-size:15px}
+  #countrySelect{direction:ltr;text-align:left}.eye{position:relative}.eye button{position:absolute;left:4px;top:7px;width:auto;background:none;color:#d4af37;padding:6px}
   .chatbar{display:flex;align-items:center;gap:8px;background:#000;border:1px solid #3a3220;border-radius:16px;padding:9px 12px;margin:10px 0;position:relative}
   .chatbar .who{flex:1}.chatbar button{width:auto;margin:0;padding:9px 12px}
   .menu{position:absolute;top:60px;inset-inline-end:0;background:#1d1d1d;border:1px solid #d4af37;border-radius:14px;padding:8px;z-index:40;min-width:255px;max-height:75vh;overflow:auto}
@@ -205,9 +209,16 @@
 <main>
   <section id="auth" class="card">
     <h2 id="authTitle">تسجيل الدخول</h2>
+    <div class="auth-row"><label id="langLabel" for="langSelect">🌐 اللغة</label>
+      <select id="langSelect" onchange="setLang(this.value)">
+        <option value="ar">🇸🇦 العربية</option>
+        <option value="en">🇬🇧 English</option>
+      </select></div>
+    <div class="auth-row"><label id="countryLabel" for="countrySelect">📞 مفتاح الدولة</label>
+      <select id="countrySelect" onchange="setCountry(this.value)"></select></div>
     <div id="regFields" class="hidden">
       <input id="name" placeholder="اسمك">
-      <input id="phone" placeholder="رقم الجوال مع مفتاح الدولة، مثال +9665..." inputmode="tel">
+      <input id="phone" placeholder="رقم الجوال بدون مفتاح الدولة، مثال 5..." inputmode="tel">
       <input id="email" placeholder="البريد الإلكتروني" inputmode="email">
       <input id="username" placeholder="اسم المستخدم، مثال yaser">
       <p class="muted">يكفي واحد من الرقم أو البريد أو اسم المستخدم.</p>
@@ -219,7 +230,7 @@
     <p class="err" id="err"></p>
     <button id="mainBtn" onclick="submitAuth()">دخول</button>
     <button class="ghost" onclick="switchMode()" id="switchBtn">عندي حساب جديد؟ إنشاء حساب</button>
-    <button class="ghost" onclick="resetPassword()">نسيت كلمة المرور؟ رمز الاستعادة</button>
+    <button class="ghost" id="resetBtn" onclick="resetPassword()">نسيت كلمة المرور؟ رمز الاستعادة</button>
   </section>
 
   <section id="home" class="hidden">
@@ -249,7 +260,7 @@
     </div>
     <p class="muted" style="margin:0 4px">أهلاً <b id="meName"></b> ✦</p>
     <div class="wa-search"><span>🔍</span>
-      <input id="search" placeholder="بحث في محادثاتك" oninput="loadChats()"></div>
+      <input id="search" placeholder="بحث في محادثاتك" oninput="chatListSearchInput()"></div>
     <div id="panel" class="card hidden"></div>
     <div id="settings" class="card hidden"></div>
     <div id="chats"></div>
@@ -273,6 +284,8 @@
         <button class="small ghost" onclick="pickFile('statusImage')">🖼️ صورة</button>
         <button class="small ghost" onclick="pickFile('statusVideo')">🎥 فيديو</button>
       </div>
+      <p class="muted">فيديو الحالة حتى دقيقة ونصف (90 ثانية)، وحد الحجم 12MB بعد الضغط. الفيديو الكبير ينضغط عندك قبل الرفع وقد يأخذ وقتاً على قد مدته.</p>
+      <p class="muted" id="statusMsg"></p>
     </div>
     <div id="statusList"></div>
   </section>
@@ -334,7 +347,7 @@
       <button class="iconbtn" onclick="toggleMenu('chatMenu')" aria-label="القائمة">⋮</button>
       <div id="chatMenu" class="menu hidden"></div>
     </div>
-    <input id="chatSearch" class="hidden" placeholder="ابحث داخل المحادثة" oninput="loadMsgs()">
+    <input id="chatSearch" class="hidden" placeholder="ابحث داخل المحادثة" oninput="chatSearchInput()">
     <div id="replyBar" class="card hidden"></div>
     <div id="msgs" class="bg1"></div>
     <div id="picker" class="card hidden"></div>
@@ -413,6 +426,136 @@ function avatarHtml(av,name,online){
     :esc(av&&String(av).length<=4?av:(name||'؟').trim().charAt(0));
   return `<div class="avatar">${inner}${online?'<span class="pres"></span>':''}</div>`;}
 
+
+/* ---------- اللغة ومفاتيح الدول ---------- */
+const COUNTRIES=[
+['🇸🇦','السعودية','Saudi Arabia','966'],['🇾🇪','اليمن','Yemen','967'],
+['🇦🇪','الإمارات','UAE','971'],['🇰🇼','الكويت','Kuwait','965'],
+['🇶🇦','قطر','Qatar','974'],['🇧🇭','البحرين','Bahrain','973'],
+['🇴🇲','عُمان','Oman','968'],['🇪🇬','مصر','Egypt','20'],
+['🇯🇴','الأردن','Jordan','962'],['🇱🇧','لبنان','Lebanon','961'],
+['🇸🇾','سوريا','Syria','963'],['🇮🇶','العراق','Iraq','964'],
+['🇵🇸','فلسطين','Palestine','970'],['🇸🇩','السودان','Sudan','249'],
+['🇱🇾','ليبيا','Libya','218'],['🇹🇳','تونس','Tunisia','216'],
+['🇩🇿','الجزائر','Algeria','213'],['🇲🇦','المغرب','Morocco','212'],
+['🇲🇷','موريتانيا','Mauritania','222'],['🇸🇴','الصومال','Somalia','252'],
+['🇩🇯','جيبوتي','Djibouti','253'],['🇰🇲','جزر القمر','Comoros','269'],
+['🇺🇸','أمريكا','USA','1'],['🇨🇦','كندا','Canada','1'],
+['🇬🇧','بريطانيا','United Kingdom','44'],['🇫🇷','فرنسا','France','33'],
+['🇩🇪','ألمانيا','Germany','49'],['🇮🇹','إيطاليا','Italy','39'],
+['🇪🇸','إسبانيا','Spain','34'],['🇹🇷','تركيا','Turkey','90'],
+['🇷🇺','روسيا','Russia','7'],['🇺🇦','أوكرانيا','Ukraine','380'],
+['🇨🇳','الصين','China','86'],['🇮🇳','الهند','India','91'],
+['🇵🇰','باكستان','Pakistan','92'],['🇧🇩','بنغلاديش','Bangladesh','880'],
+['🇮🇩','إندونيسيا','Indonesia','62'],['🇲🇾','ماليزيا','Malaysia','60'],
+['🇵🇭','الفلبين','Philippines','63'],['🇹🇭','تايلاند','Thailand','66'],
+['🇻🇳','فيتنام','Vietnam','84'],['🇯🇵','اليابان','Japan','81'],
+['🇰🇷','كوريا الجنوبية','South Korea','82'],['🇦🇺','أستراليا','Australia','61'],
+['🇳🇿','نيوزيلندا','New Zealand','64'],['🇸🇬','سنغافورة','Singapore','65'],
+['🇭🇰','هونغ كونغ','Hong Kong','852'],['🇹🇼','تايوان','Taiwan','886'],
+['🇧🇷','البرازيل','Brazil','55'],['🇲🇽','المكسيك','Mexico','52'],
+['🇦🇷','الأرجنتين','Argentina','54'],['🇨🇱','تشيلي','Chile','56'],
+['🇨🇴','كولومبيا','Colombia','57'],['🇵🇪','بيرو','Peru','51'],
+['🇻🇪','فنزويلا','Venezuela','58'],['🇿🇦','جنوب أفريقيا','South Africa','27'],
+['🇳🇬','نيجيريا','Nigeria','234'],['🇰🇪','كينيا','Kenya','254'],
+['🇪🇹','إثيوبيا','Ethiopia','251'],['🇮🇷','إيران','Iran','98'],
+['🇦🇫','أفغانستان','Afghanistan','93'],['🇳🇱','هولندا','Netherlands','31'],
+['🇸🇪','السويد','Sweden','46'],['🇨🇭','سويسرا','Switzerland','41'],
+['🇦🇹','النمسا','Austria','43'],['🇧🇪','بلجيكا','Belgium','32'],
+['🇵🇱','بولندا','Poland','48'],['🇬🇷','اليونان','Greece','30'],
+['🇵🇹','البرتغال','Portugal','351'],['🇮🇪','أيرلندا','Ireland','353']];
+let lang=localStorage.getItem('hatami_lang')==='en'?'en':'ar';
+let countryCode=localStorage.getItem('hatami_country')||'966';
+if(!COUNTRIES.some(c=>c[3]===countryCode))countryCode='966';
+const I18N={
+'تسجيل الدخول':'Log in','إنشاء حساب':'Create account','دخول':'Log in',
+'إنشاء حسابي':'Create my account','عندي حساب جديد؟ إنشاء حساب':'New here? Create account',
+'عندي حساب، تسجيل الدخول':'I have an account, log in',
+'نسيت كلمة المرور؟ رمز الاستعادة':'Forgot password? Recovery code',
+'🌐 اللغة':'🌐 Language','📞 مفتاح الدولة':'📞 Country code',
+'اسمك':'Your name','رقم الجوال بدون مفتاح الدولة، مثال 5...':'Mobile number without country code, e.g. 5...',
+'البريد الإلكتروني':'Email','اسم المستخدم، مثال yaser':'Username, e.g. yaser',
+'يكفي واحد من الرقم أو البريد أو اسم المستخدم.':'One of phone, email or username is enough.',
+'رقم الجوال أو البريد أو اسم المستخدم':'Mobile, email or username',
+'كلمة المرور (8 على الأقل)':'Password (8+ characters)',
+'الرقم السري (التحقق بخطوتين) 6 أرقام':'PIN (two-step verification), 6 digits',
+'دردشة الحطامي':'Alhatami Chat','الدردشات':'Chats','التحديثات':'Updates',
+'المجتمعات':'Communities','المكالمات':'Calls','بحث في محادثاتك':'Search your chats',
+'✏️ محادثة جديدة (بالرقم/المستخدم)':'✏️ New chat (phone/username)',
+'👥 مجموعة جديدة':'👥 New group','🌐 مجتمع جديد':'🌐 New community',
+'📣 قائمة رسائل جماعية':'📣 Broadcast list','📢 قناة الحطامي':'📢 Alhatami Channel',
+'⭕ الحالة':'⭕ Status','🎬 فيديوهات قصيرة':'🎬 Short videos',
+'⭐ مميزة بنجمة':'⭐ Starred','✔✔ قراءة الكل':'✔✔ Mark all read',
+'🎉 مناسبات':'🎉 Events','💻 أجهزة مرتبطة':'💻 Linked devices',
+'📷 محادثة قريب (باركود)':'📷 Nearby chat (QR)','🌐 ترجمة فورية':'🌐 Instant translate',
+'🔔 تفعيل الإشعارات':'🔔 Enable notifications','✈️ وضع الطيران':'✈️ Airplane mode',
+'⚙️ الإعدادات':'⚙️ Settings','🔄 تبديل حساب / خروج':'🔄 Switch account / log out',
+'الحالة':'Status','القنوات والفيديوهات':'Channels and videos',
+'قناة الحطامي':'Alhatami Channel','منشورات صاحب القناة':'Channel owner posts',
+'مثل تيك توك: إعجاب وتعليقات':'Like TikTok: likes and comments',
+'الأخيرة':'Recent','اتصل بـ':'Call','اكتب رسالتك':'Type your message',
+'ابحث داخل المحادثة':'Search in conversation','الكاميرا':'Camera','القائمة':'Menu',
+'مكالمة فيديو':'Video call','مكالمة صوتية':'Voice call',
+'إيموجي وملصقات':'Emoji and stickers','المرفقات':'Attachments',
+'رسالة صوتية':'Voice message','إرسال':'Send','محادثة جديدة':'New chat',
+'حفظ الحساب':'Save account','الاسم':'Name','اسم المستخدم':'Username',
+'رقم الجوال':'Mobile number','البريد':'Email',
+'🔔 تفعيل الإشعارات (حتى والتطبيق مسكر)':'🔔 Enable notifications (even when closed)',
+'🔔 إشعار تجريبي':'🔔 Test notification',
+'🎤 اختبار الميكروفون والكاميرا':'🎤 Test microphone and camera',
+'🔑 تغيير كلمة المرور بكود':'🔑 Change password with code',
+'🌙 وضع الليل':'🌙 Night mode','☀️ وضع النهار':'☀️ Day mode',
+'👁️ إظهار آخر ظهور':'👁️ Show last seen','🙈 إخفاء آخر ظهور':'🙈 Hide last seen',
+'تسجيل الخروج':'Log out','إغلاق الإعدادات':'Close settings',
+'🌐 لغة الواجهة':'🌐 Interface language',
+'✦ شعار الحطامي':'✦ Alhatami logo','🖼️ صورة من المعرض':'🖼️ Photo from gallery',
+'🔐 تفعيل التحقق بخطوتين':'🔐 Enable two-step verification',
+'🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 Change/disable PIN (two-step)',
+'إضافة وفتح المحادثة':'Add and open chat','إلغاء':'Cancel',
+'+9665... أو اسم المستخدم':'+9665... or username',
+'✏️ محادثة جديدة':'✏️ New chat'};
+const I18N_REV={};Object.keys(I18N).forEach(k=>{I18N_REV[I18N[k]]=k;});
+function trText(t){const k=t.trim();if(!k)return t;
+  const v=lang==='en'?I18N[k]:I18N_REV[k];return v?t.replace(k,v):t;}
+function buildCountries(){const sel=$('countrySelect');if(!sel)return;
+  sel.innerHTML=COUNTRIES.map(c=>`<option value="${c[3]}">${c[0]} ${lang==='en'?c[2]:c[1]} +${c[3]}</option>`).join('');
+  sel.value=countryCode;}
+function setCountry(code){countryCode=String(code||'966');
+  localStorage.setItem('hatami_country',countryCode);}
+// الرقم المحلي + مفتاح الدولة المختار؛ الرقم الكامل بـ+ يبقى كما هو
+function fullPhone(raw){let v=String(raw||'').trim().replace(/[\s\-()]/g,'');
+  if(!v)return '';if(v.startsWith('+'))return '+'+v.slice(1).replace(/\D/g,'');
+  if(v.startsWith('00'))return '+'+v.slice(2).replace(/\D/g,'');
+  if(!/^\d+$/.test(v))return String(raw||'').trim();
+  return '+'+countryCode+v.replace(/^0+/,'');}
+function applyLang(){
+  document.documentElement.lang=lang;
+  document.documentElement.dir=lang==='en'?'ltr':'rtl';
+  document.title=lang==='en'?'Alhatami Chat':'دردشة الحطامي';
+  const ls=$('langSelect');if(ls)ls.value=lang;
+  buildCountries();
+  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+  nodes.forEach(n=>{if(n.parentElement&&/^(SCRIPT|STYLE)$/.test(n.parentElement.tagName))return;
+    const v=trText(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;});
+  document.querySelectorAll('[placeholder]').forEach(el=>{
+    el.placeholder=trText(el.placeholder);});
+  document.querySelectorAll('[aria-label]').forEach(el=>{
+    el.setAttribute('aria-label',trText(el.getAttribute('aria-label')));});
+  // عنوان وزرا الدخول حسب الوضع الحالي
+  if($('authTitle')){$('authTitle').textContent=lang==='en'
+    ?(mode==='login'?'Log in':'Create account')
+    :(mode==='login'?'تسجيل الدخول':'إنشاء حساب');
+    $('mainBtn').textContent=lang==='en'
+      ?(mode==='login'?'Log in':'Create my account')
+      :(mode==='login'?'دخول':'إنشاء حسابي');
+    $('switchBtn').textContent=lang==='en'
+      ?(mode==='login'?'New here? Create account':'I have an account, log in')
+      :(mode==='login'?'عندي حساب جديد؟ إنشاء حساب':'عندي حساب، تسجيل الدخول');}}
+function setLang(v){lang=v==='en'?'en':'ar';
+  localStorage.setItem('hatami_lang',lang);applyLang();
+  const s2=$('langSelect2');if(s2)s2.value=lang;}
+
 /* ---------- auth ---------- */
 function togglePw(){const p=$('password');p.type=p.type==='password'?'text':'password';}
 function switchMode(){mode=mode==='login'?'register':'login';
@@ -420,11 +563,11 @@ function switchMode(){mode=mode==='login'?'register':'login';
   $('identifier').classList.toggle('hidden',mode==='register');
   $('authTitle').textContent=mode==='login'?'تسجيل الدخول':'إنشاء حساب';
   $('mainBtn').textContent=mode==='login'?'دخول':'إنشاء حسابي';
-  $('switchBtn').textContent=mode==='login'?'عندي حساب جديد؟ إنشاء حساب':'عندي حساب، تسجيل الدخول';}
+  $('switchBtn').textContent=mode==='login'?'عندي حساب جديد؟ إنشاء حساب':'عندي حساب، تسجيل الدخول';applyLang();}
 async function submitAuth(){$('err').textContent='';try{
   const d=mode==='login'
-    ?await post('/api/login',{identifier:$('identifier').value,password:$('password').value,pin:$('pin').value||undefined})
-    :await post('/api/register',{name:$('name').value,phone:$('phone').value,
+    ?await post('/api/login',{identifier:fullPhone($('identifier').value),password:$('password').value,pin:$('pin').value||undefined})
+    :await post('/api/register',{name:$('name').value,phone:fullPhone($('phone').value),
         email:$('email').value,username:$('username').value,password:$('password').value});
   if(d.need_pin){$('pin').classList.remove('hidden');
     $('err').textContent='اكتب الرقم السري (التحقق بخطوتين) واضغط دخول';return;}
@@ -436,7 +579,7 @@ async function resetPassword(){
   const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم');if(!identifier)return;
   const recovery=prompt('رمز الاستعادة (10 أرقام)');if(!recovery)return;
   const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
-  try{const d=await post('/api/reset-password',{identifier,recovery,password});
+  try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),recovery,password});
     token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');
     alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
 function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
@@ -512,6 +655,13 @@ try{history.pushState({hatamiBack:1},'');
   window.addEventListener('popstate',()=>{
     hatamiBack();history.pushState({hatamiBack:1},'');});}catch(e){}
 
+/* بحث مؤجل خفيف: لا طلب ولا إعادة رسم مع كل حرف */
+let chatListSearchTimer=null,chatSearchTimer=null;
+function chatListSearchInput(){clearTimeout(chatListSearchTimer);
+  chatListSearchTimer=setTimeout(loadChats,350);}
+function chatSearchInput(){clearTimeout(chatSearchTimer);
+  chatSearchTimer=setTimeout(()=>{lastMsgsSig='';loadMsgs();},350);}
+
 /* ---------- chats list ---------- */
 async function loadChats(){try{
   const d=await api('/api/chats');chatsCache=d.chats;
@@ -551,7 +701,7 @@ function newChat(){
     <button class="ghost" onclick="closePanel()">إلغاء</button>`);
   $('addQuery').focus();}
 async function addContact(){
-  try{const d=await post('/api/contacts/add',{query:$('addQuery').value});
+  try{const d=await post('/api/contacts/add',{query:fullPhone($('addQuery').value)});
     closePanel();openChat(d.key,d.user.name);
   }catch(e){alert(e.message);}}
 async function markAllRead(){await post('/api/mark-all-read');loadChats();}
@@ -645,6 +795,11 @@ async function openSettings(){
   s.innerHTML=`<h3>⚙️ الإعدادات</h3>
     <p class="muted">حسابي: ${esc(u.name)}${u.username?' (@'+esc(u.username)+')':''}
       ${u.phone?' | '+esc(u.phone):''}${u.email?' | '+esc(u.email):''}</p>
+    <div class="auth-row"><label for="langSelect2">🌐 لغة الواجهة</label>
+      <select id="langSelect2" onchange="setLang(this.value)">
+        <option value="ar" ${lang==='ar'?'selected':''}>🇸🇦 العربية</option>
+        <option value="en" ${lang==='en'?'selected':''}>🇬🇧 English</option>
+      </select></div>
     <div style="font-size:44px;text-align:center">${u.avatar&&u.avatar.length<10?esc(u.avatar):'✦'}</div>
     <div class="row"><button class="small ghost" onclick="setAvatar('✦ الحطامي')">✦ شعار الحطامي</button>
     <button class="small ghost" onclick="pickFile('avatar')">🖼️ صورة من المعرض</button></div>
@@ -664,10 +819,13 @@ async function openSettings(){
     <button class="ghost" onclick="setPin(${u.has_pin})">${u.has_pin?'🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 تفعيل التحقق بخطوتين'}</button>
     <button class="ghost" onclick="toggleTheme()">${u.theme==='light'?'🌙 وضع الليل':'☀️ وضع النهار'}</button>
     <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
+    <button class="ghost" onclick="toggleShowAvatar(${u.show_avatar!==false})">${u.show_avatar===false?'🖼️ إظهار صورتي للآخرين: مطفي — اضغط للتشغيل':'🖼️ إظهار صورتي للآخرين: شغال — اضغط للإطفاء'}</button>
+    <p class="muted">إذا أطفأت إظهار صورتك، صورتك ما تطلع عند الباقين، وصورهم تطلع عندك عادي.</p>
     <p class="muted">في التطبيق المثبّت (APK 1.3) الإشعار والرنة يصلان من التطبيق نفسه حتى وهو مسكّر، بشرط السماح بالإشعارات وعدم إيقاف التطبيق من إعدادات الجوال. وفي كروم يصل إشعار Push بعد التفعيل.
       الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
     <button onclick="logout()">تسجيل الخروج</button>
     <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
+  applyLang();
   s.scrollIntoView({behavior:'auto',block:'start'});}
 async function saveProfile(){
   try{const d=await post('/api/profile',{name:$('setName').value,
@@ -681,6 +839,9 @@ async function toggleTheme(){
   await post('/api/profile',{theme:light?'light':'dark'});openSettings();}
 async function toggleHideSeen(cur){
   await post('/api/profile',{hide_last_seen:!cur});openSettings();}
+async function toggleShowAvatar(cur){
+  const d=await post('/api/profile',{show_avatar:!cur});
+  me={...me,...d.user};openSettings();loadChats();}
 async function changePassword(){
   const d=await post('/api/password-code');
   const code=prompt('كود التأكيد التجريبي: '+d.code+'\nاكتبه هنا (صالح 10 دقائق)');
@@ -849,8 +1010,8 @@ async function loadStatus(){try{
 async function postStatus(kind,data){
   try{await post('/api/status',{kind,body:$('statusText').value,
     days:+$('statusDays').value,data:data||{}});
-    $('statusText').value='';loadStatus();alert('نُشرت الحالة ✅');}
-  catch(e){alert(e.message);}}
+    $('statusText').value='';statusMsg('');loadStatus();alert('نُشرت الحالة ✅');}
+  catch(e){statusMsg('');alert(e.message);}}
 async function postStatusPoll(){
   const q=$('statusText').value.trim();if(!q)return alert('اكتب سؤال التصويت');
   const opts=prompt('الخيارات مفصولة بفاصلة، مثال: نعم، لا');if(!opts)return;
@@ -874,6 +1035,78 @@ async function loadShorts(){try{
 async function likeShort(id){await post('/api/shorts/like',{id});loadShorts();}
 async function commentShort(id){
   await post('/api/shorts/comment',{id,body:$('sc-'+id).value});loadShorts();}
+
+/* ---------- فيديو الحالة: حتى دقيقة ونصف (90 ثانية)، حد 12MB بعد الضغط ---------- */
+const STATUS_VIDEO_MAX_SECONDS=90,STATUS_VIDEO_MAX_BYTES=12*1024*1024;
+function statusMsg(t){const el=$('statusMsg');if(el)el.textContent=t||'';}
+function videoDuration(file){return new Promise((res,rej)=>{
+  const v=document.createElement('video');v.preload='metadata';v.muted=true;
+  const url=URL.createObjectURL(file);
+  v.onloadedmetadata=()=>{const d=v.duration;URL.revokeObjectURL(url);res(d);};
+  v.onerror=()=>{URL.revokeObjectURL(url);rej(new Error('ما قدرت أقرأ الفيديو'));};
+  v.src=url;});}
+async function prepareStatusVideo(file){
+  statusMsg('جارٍ فحص الفيديو…');
+  let duration=0;
+  try{duration=await videoDuration(file);}catch(e){statusMsg('');alert(e.message);return null;}
+  if(!isFinite(duration)||duration>STATUS_VIDEO_MAX_SECONDS+0.5){
+    statusMsg('');alert('فيديو الحالة حتى دقيقة ونصف (90 ثانية) فقط، هذا الفيديو أطول');return null;}
+  duration=Math.round(duration*10)/10;
+  if(file.size<=5.5*1024*1024){statusMsg('جارٍ رفع الحالة…');
+    return {url:await readAsDataURL(file),duration};}
+  // كبير: ضغط مناسب عندك قبل الرفع (540p تقريباً) بدل رفضه مباشرة
+  try{
+    const blob=await compressStatusVideo(file,duration);
+    if(blob&&blob.size<=STATUS_VIDEO_MAX_BYTES){
+      statusMsg('جارٍ رفع الحالة بعد الضغط…');
+      return {url:await readAsDataURL(blob),duration};}
+  }catch(e){/* نكمل للحد الواضح تحت */}
+  if(file.size<=STATUS_VIDEO_MAX_BYTES){statusMsg('جارٍ رفع الحالة…');
+    return {url:await readAsDataURL(file),duration};}
+  statusMsg('');
+  alert('فيديو الحالة كبير: الحد 12MB بعد الضغط، جرّب فيديو أقصر أو أخف');
+  return null;}
+async function compressStatusVideo(file,duration){
+  if(!window.MediaRecorder)throw new Error('no recorder');
+  const v=document.createElement('video');v.playsInline=true;v.preload='auto';
+  const url=URL.createObjectURL(file);v.src=url;
+  await new Promise((res,rej)=>{v.onloadedmetadata=res;v.onerror=rej;});
+  const scale=Math.min(1,854/Math.max(v.videoWidth||854,v.videoHeight||480));
+  const c=document.createElement('canvas');
+  c.width=Math.max(2,Math.round((v.videoWidth||854)*scale/2)*2);
+  c.height=Math.max(2,Math.round((v.videoHeight||480)*scale/2)*2);
+  if(!c.captureStream)throw new Error('no capture');
+  const stream=c.captureStream(24);
+  // الصوت عبر AudioContext حتى لا يطلع صوت أثناء الضغط
+  let actx=null;
+  try{actx=new (window.AudioContext||window.webkitAudioContext)();
+    const src=actx.createMediaElementSource(v);
+    const dest=actx.createMediaStreamDestination();src.connect(dest);
+    dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  }catch(e){if(v.captureStream)v.captureStream().getAudioTracks()
+    .forEach(t=>stream.addTrack(t));}
+  const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus',
+    'video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
+  if(!mime)throw new Error('no mime');
+  const targetBits=5*1024*1024*8/Math.max(1,duration);
+  const rec=new MediaRecorder(stream,{mimeType:mime,
+    videoBitsPerSecond:Math.round(Math.min(900000,Math.max(320000,targetBits-64000))),
+    audioBitsPerSecond:64000});
+  const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  const done=new Promise(res=>rec.onstop=res);
+  const ctx=c.getContext('2d');let raf=0;
+  const draw=()=>{ctx.drawImage(v,0,0,c.width,c.height);
+    statusMsg('جارٍ ضغط فيديو الحالة… '+Math.min(99,
+      Math.round((v.currentTime/Math.max(1,duration))*100))+'٪');
+    if(!v.ended&&!v.paused)raf=requestAnimationFrame(draw);};
+  rec.start(1000);
+  try{await v.play();draw();
+    await Promise.race([new Promise(res=>v.onended=res),
+      new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),
+        (duration+8)*1000))]);
+  }finally{cancelAnimationFrame(raf);try{rec.stop();}catch(e){}
+    await done;URL.revokeObjectURL(url);if(actx)actx.close().catch(()=>{});}
+  return new Blob(chunks,{type:mime.split(';')[0]});}
 
 /* ---------- files / media ---------- */
 let filePurpose='';
@@ -900,8 +1133,8 @@ $('fileInput').addEventListener('change',async e=>{
     if(filePurpose==='avatar'){await post('/api/profile',{avatar:await compressImage(file,300)});openSettings();}
     else if(filePurpose==='statusImage')postStatus('image',{url:await compressImage(file)});
     else if(filePurpose==='statusVideo'){
-      if(file.size>4000000)return alert('الفيديو كبير، جرّب أقصر');
-      postStatus('video',{url:await readAsDataURL(file)});}
+      const prepared=await prepareStatusVideo(file);
+      if(prepared)await postStatus('video',prepared);}
     else if(filePurpose==='short'){
       if(file.size>4000000)return alert('الفيديو كبير على التجربة، جرّب ثوانٍ قليلة');
       await post('/api/shorts',{body:$('shortCaption').value,data:{url:await readAsDataURL(file)}});
@@ -918,7 +1151,7 @@ $('fileInput').addEventListener('change',async e=>{
 
 /* ---------- chat ---------- */
 async function openChat(key,name){
-  chat={key,name};burnCache={};replyTo=0;burnMode=false;updateBurnBtn();
+  chat={key,name};burnCache={};replyTo=0;burnMode=false;lastMsgsSig='';updateBurnBtn();
   msgsStickBottom=true;show('chat');window.scrollTo(0,0);
   $('chatName').textContent=name;
   $('callBtns').classList.toggle('hidden',key==='channel'||key==='self');
@@ -1015,7 +1248,7 @@ function renderMsg(m){
     <span class="meta">${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
     ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}
     ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${m.read?'✓✓':'✓'}</span>`:''}</span></div>`;}
-let lastMsgs=[], msgsStickBottom=true;
+let lastMsgs=[], msgsStickBottom=true, lastMsgsSig='';
 async function loadMsgs(){if(!chat)return;try{
   const q=$('chatSearch').classList.contains('hidden')?'':$('chatSearch').value;
   const d=await api('/api/messages?key='+chat.key+(q?'&q='+encodeURIComponent(q):''));
@@ -1032,6 +1265,13 @@ async function loadMsgs(){if(!chat)return;try{
     .sort((a,b)=>a.id-b.id);
   lastMsgs=merged;
   const box=$('msgs');
+  // بصمة خفيفة: إذا الرسائل نفسها لا نعيد بناء DOM ولا نلمس مكان الكتابة
+  const sig=chat.key+'|'+q+'|'+((d.state||{}).background||'')+'|'+
+    merged.map(m=>[m.id,m.edited||0,m.kind,m.read?1:0,m.starred?1:0,
+      Object.keys(m.reactions||{}).length,
+      m.data&&m.data.votes?Object.keys(m.data.votes).length:0].join(':')).join(',');
+  if(sig===lastMsgsSig)return;
+  lastMsgsSig=sig;
   const atBottom=msgsStickBottom||
     box.scrollHeight-box.scrollTop-box.clientHeight<90;
   const oldTop=box.scrollTop;
@@ -1041,9 +1281,12 @@ async function loadMsgs(){if(!chat)return;try{
   msgsStickBottom=false;
 }catch(e){}}
 async function votePoll(id,choice){await post('/api/poll/vote',{id,choice});loadMsgs();}
-let lastTyping=0;
-function typing(){if(chat&&Date.now()-lastTyping>2500){lastTyping=Date.now();
-  post('/api/typing',{key:chat.key}).catch(()=>{});}}
+let lastTyping=0,typingTimer=null;
+function typing(){ // مؤجل: يرسل بعد توقف قصير، ومرة كل 4 ثوانٍ كحد أقصى
+  if(!chat)return;clearTimeout(typingTimer);
+  typingTimer=setTimeout(()=>{if(chat&&Date.now()-lastTyping>4000){
+    lastTyping=Date.now();
+    post('/api/typing',{key:chat.key}).catch(()=>{});}},700);}
 async function sendKind(kind,body,data,extra){
   try{await post('/api/messages',{key:chat.key,kind,body,data,
     reply_to:replyTo,burn:burnMode,...(extra||{})});
@@ -1055,15 +1298,24 @@ function beepSend(){try{audioCtx=audioCtx||new (window.AudioContext||window.webk
   g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.08);
   o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.08);}catch(e){}}
 async function sendMsg(){const body=$('body').value.trim();if(!body)return;
-  $('body').value='';composerInput();await sendKind('text',body,{});}
+  $('body').value='';clearTimeout(typingTimer);composerInput();
+  await sendKind('text',body,{});}
 $('body').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMsg();}});
+let composerHas=null,composerRaf=0;
 function composerInput(){typing();
-  const b=$('body');b.style.height='auto';
-  b.style.height=Math.min(120,b.scrollHeight)+'px';
-  const has=b.value.trim().length>0;
-  $('sendBtn').classList.toggle('hidden',!has);
-  $('micBtn').classList.toggle('hidden',has);}
+  const b=$('body'),has=b.value.trim().length>0;
+  if(has!==composerHas){composerHas=has;
+    $('sendBtn').classList.toggle('hidden',!has);
+    $('micBtn').classList.toggle('hidden',has);}
+  // قياس الارتفاع (scrollHeight) يعلّق الكتابة إذا تكرر مع كل حرف:
+  // نقيس فقط عند سطر جديد/نص طويل، ومرة واحدة في إطار الرسم
+  if(b.value.includes('\n')||b.value.length>45||b.style.height){
+    if(composerRaf)return;
+    composerRaf=requestAnimationFrame(()=>{composerRaf=0;
+      b.style.height='auto';
+      const h=Math.min(120,b.scrollHeight);
+      b.style.height=h<=44?'':h+'px';});}}
 function toggleBurn(){burnMode=!burnMode;updateBurnBtn();attachMenu();}
 function updateBurnBtn(){const el=$('burnState');
   if(el)el.textContent=burnMode?'شغالة':'لا';}
@@ -1429,6 +1681,7 @@ function toggleCam(){if(!localStream)return;
   const t=localStream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
   $('camBtn').textContent=t.enabled?'📷 الكاميرا':'🚫 الكاميرا مطفية';}
 
+applyLang();
 (async()=>{initPush();if(token){try{const d=await api('/api/me');me=d.user;
   if(me.theme==='light')document.body.classList.add('light');
   showTab('chats');}catch(e){logout();}}})();

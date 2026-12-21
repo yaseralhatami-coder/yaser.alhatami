@@ -49,10 +49,17 @@
   .stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
   .stickers button{background:#262626;color:#f5eeda;font-size:15px;padding:12px 2px;margin:0}
   #callOverlay{position:fixed;inset:0;background:#000;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center;overflow:auto}
-  #remoteVideo{width:100%;max-width:520px;max-height:50vh;background:#1a1a1a;border-radius:18px}
+  /* مكالمة فيديو مثل واتساب: صورة كبيرة وصورة صغيرة فوقها، والضغط يبدّل بينهما */
+  #callStage{position:relative;width:100%;max-width:520px;margin:0 auto}
+  #remoteVideo,#localVideo{background:#1a1a1a;object-fit:cover;cursor:pointer}
+  #callStage .main-video{display:block;width:100%;height:56vh;height:56dvh;
+    max-height:560px;border-radius:18px}
+  #callStage .pip-video{position:absolute;bottom:10px;inset-inline-end:10px;z-index:3;
+    width:104px;height:150px;border-radius:12px;border:2px solid #d4af37;
+    box-shadow:0 2px 12px rgba(0,0,0,.7)}
+  #localVideo.mirror{transform:scaleX(-1)!important}
   .tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
   .tiles video{width:150px;border-radius:12px;background:#222}
-  #localVideo{width:110px;border-radius:12px;border:2px solid #d4af37;background:#222}
   .callbtns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
   .callbtns button{width:auto;padding:13px 20px;border-radius:50px}
   button.danger{background:#c0392b;color:#fff}button.ok{background:#27ae60;color:#fff}
@@ -357,11 +364,16 @@
 <div id="callOverlay" class="hidden">
   <h2 id="callTitle" style="color:#d4af37;margin:0"></h2>
   <div class="muted" id="callState"></div>
-  <video id="remoteVideo" autoplay playsinline></video>
-  <div class="tiles" id="remoteTiles"></div>
+  <div id="callStage" class="hidden">
+    <video id="remoteVideo" class="main-video" autoplay playsinline
+      onclick="swapCallView()" title="اضغط للتكبير أو التصغير"></video>
+    <div class="tiles" id="remoteTiles"></div>
+    <video id="localVideo" class="pip-video mirror" autoplay playsinline muted
+      onclick="swapCallView()" title="اضغط للتكبير أو التصغير"></video>
+  </div>
+  <div class="muted hidden" id="callHint">اضغط على الصورة الصغيرة تكبر، واضغط عليها مرة ثانية تصغر</div>
   <audio id="remoteAudio" autoplay></audio>
   <div class="diag" id="callDiag"></div>
-  <video id="localVideo" autoplay playsinline muted></video>
   <div class="callbtns" id="incomingBtns">
     <button class="ok" onclick="answerCall(true)">✅ قبول</button>
     <button class="danger" onclick="answerCall(false)">❌ رفض</button>
@@ -370,6 +382,8 @@
     <button class="ghost" id="muteBtn" onclick="toggleMute()">🔇 كتم</button>
     <button class="ghost" onclick="playRemote(true)">🔊 مكبر الصوت</button>
     <button class="ghost hidden" id="camBtn" onclick="toggleCam()">📷 الكاميرا</button>
+    <button class="ghost hidden" id="switchCamBtn" onclick="switchCamera()">🔄 الكاميرا الخلفية</button>
+    <button class="ghost hidden" id="swapViewBtn" onclick="swapCallView()">⛶ تكبير صورتي</button>
     <button class="danger" onclick="endCall()">📴 إنهاء</button>
   </div>
 </div>
@@ -1227,6 +1241,7 @@ const ICE={iceServers:[
   {urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'}],
   iceCandidatePoolSize:4};
 let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
+let camFacing='user',callSwapped=false,switchingCam=false;
 function startCallPoll(){if(callTimer||!token)return;pollCalls();
   callTimer=setInterval(pollCalls,1500);}
 async function pollCalls(){if(!token)return;try{
@@ -1277,13 +1292,64 @@ async function onSignal(s){
 function sendSignal(type,data,to){return post('/api/call/signal',
   {callId:call.id,type,data,to});}
 async function getMedia(kind){
+  camFacing='user';callSwapped=false;
   localStream=await navigator.mediaDevices.getUserMedia(
     {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
      video:kind==='video'?{facingMode:'user'}:false});
   $('localVideo').srcObject=localStream;
-  $('localVideo').classList.toggle('hidden',kind!=='video');
-  $('remoteVideo').classList.toggle('hidden',kind!=='video'||!!(call&&call.group_id));
-  $('camBtn').classList.toggle('hidden',kind!=='video');}
+  const vid=kind==='video',grp=!!(call&&call.group_id);
+  $('callStage').classList.toggle('hidden',!vid);
+  $('callHint').classList.toggle('hidden',!vid||grp);
+  $('localVideo').classList.toggle('hidden',!vid);
+  $('remoteVideo').classList.toggle('hidden',!vid||grp);
+  $('camBtn').classList.toggle('hidden',!vid);
+  $('switchCamBtn').classList.toggle('hidden',!vid);
+  $('swapViewBtn').classList.toggle('hidden',!vid||grp);
+  updateCamBtns();applyCallView();}
+// الضغط على الصورة يكبّرها والضغط مرة ثانية يصغّرها: تبديل الكبيرة والصغيرة
+function applyCallView(){
+  const r=$('remoteVideo'),l=$('localVideo');
+  r.classList.toggle('main-video',!callSwapped);
+  r.classList.toggle('pip-video',callSwapped);
+  l.classList.toggle('main-video',callSwapped);
+  l.classList.toggle('pip-video',!callSwapped);
+  l.classList.toggle('mirror',camFacing==='user');
+  $('swapViewBtn').textContent=callSwapped?'⛶ تصغير صورتي':'⛶ تكبير صورتي';}
+function swapCallView(){
+  if(!localStream||!localStream.getVideoTracks().length)return;
+  if(call&&call.group_id)return;
+  callSwapped=!callSwapped;applyCallView();
+  diag(callSwapped?'صورتك كبيرة وصورة المتصل صغيرة':'صورة المتصل كبيرة وصورتك صغيرة');}
+function updateCamBtns(){
+  $('switchCamBtn').textContent=camFacing==='user'
+    ?'🔄 الكاميرا الخلفية':'🔄 الكاميرا الأمامية';}
+// تبديل الكاميرا الأمامية والخلفية أثناء المكالمة دون قطعها
+async function switchCamera(){
+  if(switchingCam||!localStream)return;
+  const old=localStream.getVideoTracks()[0];if(!old)return;
+  switchingCam=true;$('switchCamBtn').disabled=true;
+  const want=camFacing==='user'?'environment':'user';
+  try{
+    let stream;
+    try{stream=await navigator.mediaDevices.getUserMedia(
+      {audio:false,video:{facingMode:{exact:want}}});}
+    catch(e){stream=await navigator.mediaDevices.getUserMedia(
+      {audio:false,video:{facingMode:want}});}
+    const track=stream.getVideoTracks()[0];
+    if(!track)throw new Error('ما في كاميرا ثانية');
+    track.enabled=old.enabled;
+    for(const pc of Object.values(pcs)){
+      const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video');
+      if(sender)await sender.replaceTrack(track);}
+    localStream.removeTrack(old);localStream.addTrack(track);old.stop();
+    camFacing=want;
+    $('localVideo').srcObject=null;$('localVideo').srcObject=localStream;
+    $('localVideo').play().catch(()=>{});
+    updateCamBtns();applyCallView();
+    diag(camFacing==='user'?'الكاميرا الأمامية شغالة 📷':'الكاميرا الخلفية شغالة 📷');
+  }catch(e){
+    diag('ما قدرت أبدّل الكاميرا، يمكن جوالك فيه كاميرا وحدة أو المتصفح منعها');
+  }finally{switchingCam=false;$('switchCamBtn').disabled=false;}}
 function diag(t){const d=$('callDiag');if(d)d.textContent=t;}
 async function playRemote(manual){
   const els=[$('remoteAudio'),$('remoteVideo'),
@@ -1351,6 +1417,9 @@ function cleanupCall(){stopRingtone();call=null;pendingIce={};
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
   $('remoteVideo').srcObject=null;$('remoteAudio').srcObject=null;
   $('localVideo').srcObject=null;$('remoteTiles').innerHTML='';
+  camFacing='user';callSwapped=false;switchingCam=false;
+  $('callStage').classList.add('hidden');$('callHint').classList.add('hidden');
+  applyCallView();updateCamBtns();
   diag('');document.title='دردشة الحطامي';
   $('callOverlay').classList.add('hidden');}
 function toggleMute(){if(!localStream)return;

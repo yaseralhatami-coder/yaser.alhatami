@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>دردشة الحطامي</title>
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" href="/manifest.webmanifest?v=15">
 <meta name="theme-color" content="#000000">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<!-- alhatami-chat v15: admin at top of menu -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -239,6 +243,7 @@
       <button onclick="showTab('status');pickFile('statusImage')" aria-label="الكاميرا">📷</button>
       <button onclick="toggleMenu('mainMenu')" aria-label="القائمة">⋮</button>
       <div id="mainMenu" class="menu hidden">
+        <button id="adminBtn" class="hidden" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>
         <button onclick="newChat()">✏️ محادثة جديدة (بالرقم/المستخدم)</button>
         <button onclick="newGroup(false)">👥 مجموعة جديدة</button>
         <button onclick="newGroup(true)">🌐 مجتمع جديد</button>
@@ -254,7 +259,6 @@
         <button onclick="translateBox()">🌐 ترجمة فورية</button>
         <button onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
         <button onclick="toggleAirplane()" id="airplaneBtn">✈️ وضع الطيران</button>
-        <button id="adminBtn" class="hidden" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>
         <button onclick="openSettings()">⚙️ الإعدادات</button>
         <button onclick="logout()">🔄 تبديل حساب / خروج</button>
       </div>
@@ -816,7 +820,7 @@ function voiceTranslate(){
   r.onerror=()=>alert('ما سمعت الكلام، حاول مرة ثانية');r.start();
   $('trOut').textContent='تكلم الآن…';}
 
-/* ---------- صفحة المدير: أول مسجل فقط ---------- */
+/* ---------- صفحة المدير: صاحب التطبيق فقط، وزرها أعلى قائمة ⋮ ---------- */
 function refreshAdminBtn(){const b=$('adminBtn');
   if(b)b.classList.toggle('hidden',!(me&&me.is_admin));}
 const dateTimeStr=t=>t?new Date(t).toLocaleString(lang==='en'?'en':'ar',
@@ -831,7 +835,7 @@ async function openAdmin(){
         <div class="muted">اسم المستخدم: ${u.username?'@'+esc(u.username):'—'}</div>
         <div class="muted">تاريخ التسجيل: ${dateTimeStr(u.created)}</div>
         <div class="muted">آخر ظهور: ${u.online?'متصل الآن 🟢':dateTimeStr(u.last_seen)}</div></div>`).join('')+
-      `<p class="muted">هذه الصفحة تطلع لك أنت بس لأنك أول مسجل، وبلا أرقام هواتف أو بريد.</p>
+      `<p class="muted">هذه الصفحة تطلع لك أنت بس لأنك صاحب التطبيق، وبلا أرقام هواتف أو بريد.</p>
        <button class="ghost" onclick="closePanel()">إغلاق</button>`);
   }catch(e){alert(e.message);}}
 
@@ -931,7 +935,7 @@ function beep(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAu
 let swReg=null;
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=15');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);

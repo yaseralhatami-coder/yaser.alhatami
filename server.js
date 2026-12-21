@@ -35,7 +35,7 @@ function emptyState() {
   return { seq: 1, users: [], sessions: [], messages: [], groups: [],
     statuses: [], shorts: [], blocks: [], follows: [], saved: [],
     chatState: {}, typing: [], pwCodes: {}, events: [], pushSubs: [], vapid: null,
-    contacts: [] };
+    contacts: [], admin_id: 0 };
 }
 let S = emptyState();
 let pool = null, storageKind = 'file', saveTimer = null, saving = Promise.resolve();
@@ -97,12 +97,42 @@ async function initDb() {
       reply_to: 0, edited: 0, deleted: 0, burn: 0, burn_seen_by: [],
       scheduled_at: 0, reactions: {}, starred: [], disappear_at: 0 });
   }
-  console.log('storage:', storageKind, '| users:', S.users.length);
+  claimOfficialAdmin();
+  console.log('storage:', storageKind, '| users:', S.users.length, '| admin:', adminId());
 }
 
 /* ---------------- helpers ---------------- */
 const userById = id => S.users.find(u => u.id === +id) || null;
-const adminId = () => (S.users[0] || {}).id || 0; // أول مسجل = صاحب القناة/الدعم
+/* المدير/صاحب القناة (v15):
+   1) الأقوى: متغير البيئة ADMIN_IDENTIFIER في Render (اسم مستخدم/رقم كامل/بريد
+      حساب ياسر الرسمي) — إن طابق حساباً فهو المدير دائماً.
+   2) بدونه: أقدم حساب مسجل باسم «ياسر الحطامي» بالضبط يُثبَّت مرة واحدة في
+      S.admin_id ويُحفظ، فلا ينتقل المدير لمن يسمي نفسه بهذا الاسم لاحقاً ولا
+      يضيع إذا غيّر المدير اسمه. التثبيت يحدث عند إقلاع الخادم أو تسجيل الحساب
+      الرسمي فقط، لا عند تعديل الاسم من الإعدادات (منعاً للانتحال بالتسمية).
+   3) إن لم يوجد الحساب الرسمي بعد: أول مسجل مؤقتاً، دون تثبيت، حتى يسجل
+      «ياسر الحطامي» فيصبح المدير وصاحب القناة. */
+const OFFICIAL_ADMIN_NAME = 'ياسر الحطامي';
+const normName = s => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '')
+  .trim().replace(/\s+/g, ' ');
+function envAdmin() {
+  const id = String(process.env.ADMIN_IDENTIFIER || '').trim();
+  return id ? findByIdentifier(id) : null;
+}
+function adminId() {
+  const env = envAdmin();
+  if (env) return env.id;
+  if (S.admin_id && userById(S.admin_id)) return +S.admin_id;
+  return (S.users[0] || {}).id || 0;
+}
+function claimOfficialAdmin() {
+  if (envAdmin()) return;
+  if (S.admin_id && userById(S.admin_id)) return;
+  const official = S.users
+    .filter(u => normName(u.name) === OFFICIAL_ADMIN_NAME)
+    .sort((x, y) => (+x.created || 0) - (+y.created || 0) || x.id - y.id)[0];
+  if (official) { S.admin_id = official.id; save(); }
+}
 function findByIdentifier(id) {
   return S.users.find(u =>
     (u.phone && u.phone === normPhone(id)) ||
@@ -413,7 +443,7 @@ const server = http.createServer(async (req, res) => {
         pass_hash: hashPassword(password), last_seen: now(), created: now(),
         pin_hash: '', airplane: 0, airplane_since: 0, hide_last_seen: 0, hide_avatar: 0,
         avatar: '', recovery_hash: sha(recovery), theme: 'dark' };
-      S.users.push(user); save();
+      S.users.push(user); claimOfficialAdmin(); save();
       return newSession(res, user, { recovery_code: recovery });
     }
     if (req.method === 'POST' && P === '/api/login') {
@@ -559,7 +589,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
-    /* ---------- صفحة المدير: أول مسجل فقط ----------
+    /* ---------- صفحة المدير: صاحب التطبيق فقط (انظر adminId) ----------
        عدد المسجلين وأسماؤهم واسم المستخدم وتاريخ التسجيل وآخر ظهور،
        بلا أرقام هواتف أو بريد أو كلمات مرور أو رموز. */
     if (P === '/api/admin/users' && req.method === 'GET') {
@@ -1103,7 +1133,7 @@ const server = http.createServer(async (req, res) => {
 
     if (P === '/sw.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8',
-        'Service-Worker-Allowed': '/' });
+        'Service-Worker-Allowed': '/', 'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(SW_JS);
     }
     if (P === '/icon.svg') {
@@ -1111,9 +1141,10 @@ const server = http.createServer(async (req, res) => {
       return res.end(ICON_SVG);
     }
     if (P === '/manifest.webmanifest') {
-      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=15', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));
@@ -1123,7 +1154,11 @@ const server = http.createServer(async (req, res) => {
         path.join(__dirname, 'public', 'index.html')];
       const full = candidates.find(p => fs.existsSync(p));
       if (full) {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        // كسر كاش الواجهة (v15): لا تُحفظ الصفحة في كاش الجوال/الوسيط،
+        // فيصل كل تحديث عند فتح التطبيق دون مسح يدوي.
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache', Expires: '0' });
         return res.end(fs.readFileSync(full));
       }
     }

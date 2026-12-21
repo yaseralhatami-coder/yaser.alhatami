@@ -254,6 +254,7 @@
         <button onclick="translateBox()">🌐 ترجمة فورية</button>
         <button onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
         <button onclick="toggleAirplane()" id="airplaneBtn">✈️ وضع الطيران</button>
+        <button id="adminBtn" class="hidden" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>
         <button onclick="openSettings()">⚙️ الإعدادات</button>
         <button onclick="logout()">🔄 تبديل حساب / خروج</button>
       </div>
@@ -513,7 +514,8 @@ const I18N={
 '🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 Change/disable PIN (two-step)',
 'إضافة وفتح المحادثة':'Add and open chat','إلغاء':'Cancel',
 '+9665... أو اسم المستخدم':'+9665... or username',
-'✏️ محادثة جديدة':'✏️ New chat'};
+'✏️ محادثة جديدة':'✏️ New chat',
+'👑 صفحة المدير (المسجلون)':'👑 Admin (registered users)'};
 const I18N_REV={};Object.keys(I18N).forEach(k=>{I18N_REV[I18N[k]]=k;});
 function trText(t){const k=t.trim();if(!k)return t;
   const v=lang==='en'?I18N[k]:I18N_REV[k];return v?t.replace(k,v):t;}
@@ -608,7 +610,7 @@ function showTab(tab){
   ['chats','updates','communities','calls'].forEach(t=>{const el=$('tab-'+t);
     if(el)el.classList.toggle('on',t===tabKey);});
   clearInterval(timer);
-  if(tab==='chats'){show('home');$('meName').textContent=me?me.name:'';
+  if(tab==='chats'){show('home');$('meName').textContent=me?me.name:'';refreshAdminBtn();
     loadChats();timer=setInterval(loadChats,5000);}
   if(tab==='status'){show('statusSec');loadStatus();timer=setInterval(loadStatus,8000);}
   if(tab==='shorts'){show('shortsSec');loadShorts();}
@@ -814,6 +816,25 @@ function voiceTranslate(){
   r.onerror=()=>alert('ما سمعت الكلام، حاول مرة ثانية');r.start();
   $('trOut').textContent='تكلم الآن…';}
 
+/* ---------- صفحة المدير: أول مسجل فقط ---------- */
+function refreshAdminBtn(){const b=$('adminBtn');
+  if(b)b.classList.toggle('hidden',!(me&&me.is_admin));}
+const dateTimeStr=t=>t?new Date(t).toLocaleString(lang==='en'?'en':'ar',
+  {day:'numeric',month:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
+async function openAdmin(){
+  document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  if(!(me&&me.is_admin))return alert('صفحة المدير لصاحب التطبيق فقط');
+  try{const d=await api('/api/admin/users');
+    panel(`<h3>👑 صفحة المدير</h3>
+      <p style="font-size:20px">عدد المسجلين: <b>${d.count}</b></p>`+
+      d.users.map((u,i)=>`<div class="card"><b>${i+1}. ${esc(u.name)}</b>${u.is_admin?' 👑':''}
+        <div class="muted">اسم المستخدم: ${u.username?'@'+esc(u.username):'—'}</div>
+        <div class="muted">تاريخ التسجيل: ${dateTimeStr(u.created)}</div>
+        <div class="muted">آخر ظهور: ${u.online?'متصل الآن 🟢':dateTimeStr(u.last_seen)}</div></div>`).join('')+
+      `<p class="muted">هذه الصفحة تطلع لك أنت بس لأنك أول مسجل، وبلا أرقام هواتف أو بريد.</p>
+       <button class="ghost" onclick="closePanel()">إغلاق</button>`);
+  }catch(e){alert(e.message);}}
+
 /* ---------- settings ---------- */
 async function openSettings(){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
@@ -837,6 +858,7 @@ async function openSettings(){
     <input id="setPhone" value="${esc(u.phone||'')}" placeholder="رقم الجوال">
     <input id="setEmail" value="${esc(u.email||'')}" placeholder="البريد">
     <button onclick="saveProfile()">حفظ الحساب</button>
+    ${u.is_admin?'<button class="ghost" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>':''}
     <button class="ghost" onclick="syncPhoneContacts(true)">📇 مزامنة جهات اتصال الجوال</button>
     <p class="muted">من سجّل ورقمه محفوظ عندك يطلع عندك، ولو الرقم مو عندك ما يطلع. الأسماء ما تُرسل، وجهات غير المسجلين ما تُحفظ. احفظ رقم صاحبك بمفتاح دولته (مثال +967 لليمن) عشان يطابق.</p>
     <button class="ghost" onclick="enableNotifications()">🔔 تفعيل الإشعارات (حتى والتطبيق مسكر)</button>

@@ -559,6 +559,21 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
+    /* ---------- صفحة المدير: أول مسجل فقط ----------
+       عدد المسجلين وأسماؤهم واسم المستخدم وتاريخ التسجيل وآخر ظهور،
+       بلا أرقام هواتف أو بريد أو كلمات مرور أو رموز. */
+    if (P === '/api/admin/users' && req.method === 'GET') {
+      if (me.id !== adminId())
+        return send(res, 403, { error: 'صفحة المدير لصاحب التطبيق فقط' });
+      const users = [...S.users]
+        .sort((x, y) => (+x.created || 0) - (+y.created || 0) || x.id - y.id)
+        .map(u => ({ id: u.id, name: u.name, username: u.username || null,
+          created: +u.created || 0, last_seen: +u.last_seen || 0,
+          online: now() - (+u.last_seen || 0) < 20000 && !u.airplane,
+          is_admin: u.id === adminId() }));
+      return send(res, 200, { count: users.length, users });
+    }
+
     /* ---------- users / chats list ---------- */
     if (P === '/api/users') {
       const q = String(url.searchParams.get('q') || '').trim();

@@ -26,7 +26,7 @@
   .dot{width:11px;height:11px;border-radius:50%;background:#666;display:inline-block;margin-inline-end:6px}
   .dot.on{background:#35d05a}.badge{background:#d4af37;color:#000;border-radius:50%;padding:2px 9px;font-weight:bold}
   #msgs{display:flex;flex-direction:column;gap:8px;min-height:42vh;padding:10px;border-radius:16px}
-  .m{max-width:84%;padding:10px 13px;border-radius:16px;background:#262626;line-height:1.55;word-break:break-word;cursor:pointer}
+  .m{max-width:78%;width:fit-content;align-self:flex-end;padding:9px 12px 7px;border-radius:14px;background:#262626;line-height:1.55;word-break:break-word;cursor:pointer;text-align:right}
   .m.me{align-self:flex-start;background:#4a3d14} body.light .m.me{background:#f3e2a7}
   .m small{display:block;color:#cbbd8f;font-size:12px;margin-top:4px}
   .m img,.m video{max-width:100%;border-radius:12px}
@@ -66,7 +66,7 @@
   .avatar{width:52px;height:52px;border-radius:50%;background:#2e2a1c;color:#d4af37;
     display:flex;align-items:center;justify-content:center;font-size:24px;
     flex:0 0 52px;position:relative;overflow:hidden}
-  .avatar img{width:100%;height:100%;object-fit:cover}
+  .avatar img{width:100%;height:100%;object-fit:cover;display:block;animation:none!important;transform:none!important}
   .avatar .pres{position:absolute;bottom:2px;inset-inline-start:2px;width:13px;height:13px;
     border-radius:50%;background:#35d05a;border:2px solid #111}
   .wa-main{flex:1;min-width:0}
@@ -80,7 +80,7 @@
     display:inline-flex;align-items:center;justify-content:center;font-size:13px;
     font-weight:bold;padding:0 6px;margin-top:4px}
   .tick{color:#9a8f6d;font-size:13px}.tick.read{color:#53bdeb}
-  .m .meta{float:left;color:#cbbd8f;font-size:12px;margin:8px 0 0 8px}
+  .m .meta{display:flex;justify-content:flex-end;align-items:center;gap:5px;color:#cbbd8f;font-size:12px;margin-top:5px;white-space:nowrap;direction:ltr}
   .m{border-radius:14px}
   .m.me{border-start-start-radius:4px}.m:not(.me){border-start-end-radius:4px}
   /* مربع كتابة مثل واتساب */
@@ -96,14 +96,15 @@
   .composer .round{width:50px;height:50px;flex:0 0 50px;border-radius:50%;margin:0;
     padding:0;font-size:21px;background:#d4af37;color:#000}
   .composer .round.send{font-size:20px}
-  .composer .round.send span{display:inline-block;transform:scaleX(-1)}
+  .composer .round.send span{display:inline-block}
   .composer .round.rec{background:#c0392b;color:#fff}
   .attach-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;text-align:center}
   .attach-grid button{background:none;color:inherit;margin:0;padding:6px 0;font-size:14px;
     display:flex;flex-direction:column;align-items:center;gap:5px;font-weight:normal}
   .attach-grid .ic{width:54px;height:54px;border-radius:50%;background:#2e2a1c;
     display:flex;align-items:center;justify-content:center;font-size:25px}
-  .chatbar .avatar{width:44px;height:44px;flex-basis:44px;font-size:20px}
+  .chatbar .avatar{width:40px;height:40px;min-width:40px;max-width:40px;min-height:40px;max-height:40px;flex:0 0 40px;font-size:18px;border-radius:50%;overflow:hidden;animation:none!important;transform:none!important;transition:none!important}
+  .chatbar .avatar img{width:40px;height:40px;display:block;object-fit:cover;border-radius:50%;animation:none!important;transform:none!important}
   .chatbar .iconbtn{background:none;color:#d4af37;font-size:21px;padding:8px}
   /* شاشة رئيسية مثل واتساب بهوية الحطامي الذهبية */
   .wa-head{display:flex;align-items:center;gap:6px;padding:10px 4px 4px;position:relative}
@@ -120,6 +121,48 @@
   .bg1{background:#111}.bg2{background:#1a2a1a}.bg3{background:#1a1a2e}.bg4{background:#2e1a1a}
   .bg5{background:#f7f3e8;color:#222}.bg6{background:#e8f0e8;color:#222}
   .bg7{background:linear-gradient(160deg,#111,#3a2f10)}.bg8{background:linear-gradient(160deg,#0d1b2a,#1b263b)}
+
+  /* ثبات كامل بطلب ياسر: لا حركات ولا أنيميشن في الواجهة كلها */
+  html{scroll-behavior:auto!important}
+  *,*::before,*::after{animation:none!important;transition:none!important;
+    scroll-behavior:auto!important}
+  img,video,button,.avatar,.avatar img{animation:none!important;
+    transition:none!important;transform:none!important}
+  html,body{width:100%;max-width:100%;overflow-x:hidden}
+  main,#chat{width:100%;min-width:0}
+  main{max-width:580px}
+  /* الشريط العلوي كامل داخل الشاشة وثابت فوق */
+  .chatbar{position:sticky;top:0;z-index:34;width:100%;max-width:100%;min-width:0;
+    gap:4px;padding:8px;overflow:visible}
+  .chatbar .who{flex:1 1 auto;min-width:0;overflow:hidden}
+  #chatName,#chatStatus{display:block;max-width:100%;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  #callBtns{display:flex;flex:0 0 auto;gap:2px;min-width:0}
+  #callBtns.hidden{display:none!important}
+  .chatbar>button,.chatbar .iconbtn{flex:0 0 38px;width:38px;min-width:38px;
+    max-width:38px;height:40px;min-height:40px;max-height:40px;margin:0;
+    padding:6px 2px;font-size:19px;line-height:1}
+  .chatbar .avatar{width:40px;height:40px;min-width:40px;max-width:40px;
+    min-height:40px;max-height:40px;flex:0 0 40px}
+  .chatbar .menu{max-width:calc(100vw - 24px);min-width:min(255px,calc(100vw - 24px))}
+  /* فقاعات يمين ويسار على قد النص */
+  #msgs{width:100%;max-width:100%;min-width:0;overflow-x:hidden}
+  .m{width:fit-content;max-width:min(78%,calc(100% - 24px));min-width:0;
+    overflow-wrap:anywhere;word-break:break-word}
+  .m.me{align-self:flex-start;margin-inline-end:auto}
+  .m:not(.me){align-self:flex-end;margin-inline-start:auto}
+  .m audio{width:220px;max-width:100%}
+  /* مربع الكتابة وزر الميكروفون/الإرسال داخل الشاشة دائماً */
+  .composer{width:100%;max-width:100%;min-width:0;gap:6px;overflow:visible}
+  .composer-pill{flex:1 1 auto;min-width:0;max-width:calc(100% - 52px)}
+  .composer-pill textarea{flex:1 1 0;width:0;min-width:0}
+  .composer-pill button{flex:0 0 36px;width:36px;min-width:36px;max-width:36px;
+    height:40px;min-height:40px;max-height:40px;padding:6px 2px;font-size:19px;
+    line-height:1}
+  .composer .round{flex:0 0 46px;width:46px;min-width:46px;max-width:46px;
+    height:46px;min-height:46px;max-height:46px;padding:0;font-size:19px;
+    line-height:1;display:flex;align-items:center;justify-content:center}
+  .composer .round.hidden{display:none!important}
 </style>
 </head>
 <body>
@@ -270,7 +313,7 @@
         <button onclick="pickFile('chatCamera')" aria-label="الكاميرا">📷</button>
       </div>
       <button class="round" id="micBtn" onclick="voiceMsg()" aria-label="رسالة صوتية">🎤</button>
-      <button class="round send hidden" id="sendBtn" onclick="sendMsg()" aria-label="إرسال"><span>➤</span></button>
+      <button class="round send hidden" id="sendBtn" onclick="sendMsg()" aria-label="إرسال"><span>◀</span></button>
     </div>
   </section>
 </main>
@@ -383,7 +426,7 @@ document.addEventListener('click',e=>{
     document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));});
 function toggleSearch(){$('search').classList.toggle('hidden');$('search').focus();}
 function panel(html){const p=$('panel');p.innerHTML=html;p.classList.remove('hidden');
-  p.scrollIntoView({behavior:'smooth'});}
+  p.scrollIntoView({behavior:'auto',block:'start'});}
 function closePanel(){$('panel').classList.add('hidden');}
 
 /* ---------- chats list ---------- */
@@ -542,7 +585,7 @@ async function openSettings(){
       الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
     <button onclick="logout()">تسجيل الخروج</button>
     <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
-  s.scrollIntoView({behavior:'smooth'});}
+  s.scrollIntoView({behavior:'auto',block:'start'});}
 async function saveProfile(){
   try{const d=await post('/api/profile',{name:$('setName').value,
     username:$('setUsername').value,phone:$('setPhone').value,email:$('setEmail').value});
@@ -793,7 +836,7 @@ $('fileInput').addEventListener('change',async e=>{
 /* ---------- chat ---------- */
 async function openChat(key,name){
   chat={key,name};burnCache={};replyTo=0;burnMode=false;updateBurnBtn();
-  show('chat');$('tabs').classList.remove('hidden');
+  show('chat');$('tabs').classList.remove('hidden');window.scrollTo(0,0);
   $('chatName').textContent=name;
   $('callBtns').classList.toggle('hidden',key==='channel'||key==='self');
   const ci=chatsCache.find(c=>c.key===key)||{};

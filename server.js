@@ -123,6 +123,31 @@ function exactLookup(q) {
     (phone && u.phone && u.phone === phone) ||
     (un && u.username && u.username === un)) || null;
 }
+/* مزامنة جهات اتصال الجوال: الرقم المحفوظ عندك فقط يطابق مسجلاً فيطلع عندك.
+   الرقم المحلي (05.../07...) يُكمل بمفتاح دولة صاحب الحساب، والكامل بـ+ أو 00 كما هو. */
+const COUNTRY_CODES = ['966','967','971','965','974','973','968','20','962','963',
+  '964','961','970','218','216','213','212','249','90','44','33','49','1'];
+function myCountryCode(me) {
+  const d = String((me && me.phone) || '').replace(/\D/g, '');
+  return COUNTRY_CODES.find(c => d.startsWith(c)) || '';
+}
+function phoneCandidates(raw, me) {
+  const s = String(raw || '').trim();
+  const out = new Set();
+  const add = v => { if (v && /^\+\d{7,15}$/.test(v)) out.add(v); };
+  add(normPhone(s));
+  const digits = s.replace(/\D/g, '');
+  if (digits.startsWith('00')) add('+' + digits.slice(2));
+  else if (!s.startsWith('+')) {
+    const cc = myCountryCode(me);
+    if (digits.startsWith('0') && cc) add('+' + cc + digits.slice(1));
+    else if (digits.length >= 9) {
+      add('+' + digits); // مفتاح دولة مكتوب بدون +
+      if (cc && digits.length <= 10) add('+' + cc + digits); // رقم محلي بلا صفر
+    }
+  }
+  return [...out];
+}
 function publicUser(u, meId) {
   const hide = u.hide_last_seen && u.id !== meId;
   const self = u.id === meId;
@@ -559,6 +584,33 @@ const server = http.createServer(async (req, res) => {
         S.contacts.push({ owner: me.id, contact: found.id, created: now() });
       save();
       return send(res, 200, { user: publicUser(found, me.id), key: 'u' + found.id });
+    }
+    if (P === '/api/contacts/sync' && req.method === 'POST') {
+      /* خصوصية المزامنة: الأرقام المرسلة تُطابق في الذاكرة فقط.
+         لا تُحفظ جهات غير المسجلين أبداً، ولا يُضاف الاتجاه العكسي:
+         من رقمه عندك يطلع عندك، وأنت ما تطلع عنده إلا إذا رقمك محفوظ عنده
+         وزامَن هو، أو بدأتما محادثة. من حُذف رقمه من جوالك يختفي من معارف
+         المزامنة (الإضافة اليدوية والمحادثات تبقى). */
+      const phones = Array.isArray(b.phones) ? b.phones.slice(0, 2000) : null;
+      if (!phones) return send(res, 400, { error: 'أرسل أرقام جهات الاتصال للمزامنة' });
+      const wanted = new Set();
+      for (const raw of phones)
+        for (const cand of phoneCandidates(raw, me)) wanted.add(cand);
+      const matched = S.users.filter(u => u.id !== me.id && u.phone &&
+        wanted.has(u.phone) && !isBlocked(me.id, u.id));
+      const matchedIds = new Set(matched.map(u => u.id));
+      S.contacts = (S.contacts || []).filter(c =>
+        !(c.owner === me.id && c.source === 'phonebook' && !matchedIds.has(c.contact)));
+      let added = 0;
+      for (const u of matched) {
+        if (!isContact(me.id, u.id)) {
+          S.contacts.push({ owner: me.id, contact: u.id, source: 'phonebook', created: now() });
+          added++;
+        }
+      }
+      save();
+      return send(res, 200, { ok: true, matched: matched.length, added,
+        users: matched.map(u => publicUser(u, me.id)) });
     }
     if (P === '/api/chats') {
       const state = k => S.chatState[me.id + ':' + k] || {};

@@ -523,11 +523,11 @@ function buildCountries(){const sel=$('countrySelect');if(!sel)return;
 function setCountry(code){countryCode=String(code||'966');
   localStorage.setItem('hatami_country',countryCode);}
 // الرقم المحلي + مفتاح الدولة المختار؛ الرقم الكامل بـ+ يبقى كما هو
-function fullPhone(raw){let v=String(raw||'').trim().replace(/[\s\-()]/g,'');
+function fullPhone(raw,code){let v=String(raw||'').trim().replace(/[\s\-()]/g,'');
   if(!v)return '';if(v.startsWith('+'))return '+'+v.slice(1).replace(/\D/g,'');
   if(v.startsWith('00'))return '+'+v.slice(2).replace(/\D/g,'');
   if(!/^\d+$/.test(v))return String(raw||'').trim();
-  return '+'+countryCode+v.replace(/^0+/,'');}
+  return '+'+(code||countryCode)+v.replace(/^0+/,'');}
 function applyLang(){
   document.documentElement.lang=lang;
   document.documentElement.dir=lang==='en'?'ltr':'rtl';
@@ -573,14 +573,14 @@ async function submitAuth(){$('err').textContent='';try{
     $('err').textContent='اكتب الرقم السري (التحقق بخطوتين) واضغط دخول';return;}
   token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;initPush();
   if(d.recovery_code)alert('رمز الاستعادة: '+d.recovery_code+'\nاحفظه عندك، به تستعيد كلمة المرور. لا ترسله لأحد.');
-  showTab('chats');
+  showTab('chats');syncPhoneContacts(false);
 }catch(e){$('err').textContent=e.message;}}
 async function resetPassword(){
   const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم');if(!identifier)return;
   const recovery=prompt('رمز الاستعادة (10 أرقام)');if(!recovery)return;
   const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
   try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),recovery,password});
-    token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');
+    token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');syncPhoneContacts(false);
     alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
 function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
   clearInterval(timer);clearInterval(callTimer);callTimer=null;cleanupCall();
@@ -693,17 +693,44 @@ async function loadChats(){try{
 function newChat(){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
   panel(`<h3>✏️ محادثة جديدة</h3>
-    <p class="muted">اكتب رقم هاتف صاحبك كاملاً مع مفتاح الدولة (مثال +9665...)
-      أو اسم مستخدمه بالضبط. ما تطلع قائمة المسجلين لأحد، وأرقام الهواتف
-      ما تظهر للآخرين.</p>
-    <input id="addQuery" placeholder="+9665... أو اسم المستخدم">
+    <p class="muted">اختر دولة صاحبك أولاً (مثال أخوك في اليمن 🇾🇪 +967)
+      ثم اكتب رقمه المحلي، أو اكتب الرقم كاملاً بـ+، أو اسم مستخدمه بالضبط.
+      ما تطلع قائمة المسجلين لأحد، وأرقام الهواتف ما تظهر للآخرين.</p>
+    <label>📞 دولة صاحبك</label>
+    <select id="addCountry" style="direction:ltr;text-align:left">${COUNTRIES.map(c=>`<option value="${c[3]}">${c[0]} ${lang==='en'?c[2]:c[1]} +${c[3]}</option>`).join('')}</select>
+    <input id="addQuery" placeholder="رقم صاحبك المحلي أو +9677... أو اسم المستخدم">
     <button onclick="addContact()">إضافة وفتح المحادثة</button>
+    <button class="ghost" onclick="syncPhoneContacts(true)">📇 مزامنة جهات اتصال الجوال</button>
+    <p class="muted">من سجّل ورقمه محفوظ عندك يطلع عندك، ولو الرقم مو عندك ما يطلع. الأسماء ما تُرسل، وجهات غير المسجلين ما تُحفظ. احفظ رقم صاحبك بمفتاح دولته (مثال +967 لليمن) عشان يطابق.</p>
     <button class="ghost" onclick="closePanel()">إلغاء</button>`);
+  $('addCountry').value=countryCode;
   $('addQuery').focus();}
 async function addContact(){
-  try{const d=await post('/api/contacts/add',{query:fullPhone($('addQuery').value)});
+  try{const d=await post('/api/contacts/add',{query:fullPhone($('addQuery').value,($('addCountry')||{}).value)});
     closePanel();openChat(d.key,d.user.name);
   }catch(e){alert(e.message);}}
+/* مزامنة جهات اتصال الجوال (في التطبيق المثبت APK 1.4):
+   من سجّل ورقمه محفوظ عندك يطلع عندك، ولو الرقم مو عندك ما يطلع.
+   الأرقام تُطابق فقط ولا تُحفظ جهات غير المسجلين، والأسماء ما تُرسل. */
+let contactsSyncManual=false,contactsSyncBusy=false;
+function syncPhoneContacts(manual){
+  if(!(window.HatamiAndroid&&HatamiAndroid.syncContacts)){
+    if(manual)alert('مزامنة جهات الاتصال من التطبيق المثبّت (APK 1.4) بعد السماح بجهات الاتصال. في المتصفح أضف صاحبك برقمه الكامل من ✏️');
+    return;}
+  if(contactsSyncBusy)return;
+  contactsSyncBusy=true;contactsSyncManual=!!manual;
+  try{HatamiAndroid.syncContacts(manual?'1':'0');}
+  catch(e){contactsSyncBusy=false;if(manual)alert('ما قدرنا نقرأ جهات الاتصال، تأكد من السماح لها في إعدادات الجوال');}}
+window.__hatamiContacts=async function(json,err){
+  const manual=contactsSyncManual;contactsSyncBusy=false;contactsSyncManual=false;
+  if(err){if(manual)alert(err);return;}
+  let phones=[];try{phones=JSON.parse(json||'[]');}catch(e){}
+  try{const d=await post('/api/contacts/sync',{phones});
+    loadChats();
+    if(manual)alert(d.matched
+      ?('تمت المزامنة ✅ طلع عندك '+d.matched+' من جهات اتصالك المسجلين في التطبيق')
+      :'تمت المزامنة، ما في أحد من جهات اتصالك مسجل في التطبيق بعد');
+  }catch(e){if(manual)alert(e.message);}};
 async function markAllRead(){await post('/api/mark-all-read');loadChats();}
 async function toggleAirplane(){
   const d=await api('/api/me');
@@ -810,6 +837,8 @@ async function openSettings(){
     <input id="setPhone" value="${esc(u.phone||'')}" placeholder="رقم الجوال">
     <input id="setEmail" value="${esc(u.email||'')}" placeholder="البريد">
     <button onclick="saveProfile()">حفظ الحساب</button>
+    <button class="ghost" onclick="syncPhoneContacts(true)">📇 مزامنة جهات اتصال الجوال</button>
+    <p class="muted">من سجّل ورقمه محفوظ عندك يطلع عندك، ولو الرقم مو عندك ما يطلع. الأسماء ما تُرسل، وجهات غير المسجلين ما تُحفظ. احفظ رقم صاحبك بمفتاح دولته (مثال +967 لليمن) عشان يطابق.</p>
     <button class="ghost" onclick="enableNotifications()">🔔 تفعيل الإشعارات (حتى والتطبيق مسكر)</button>
     <button class="ghost" onclick="testPush()">🔔 إشعار تجريبي</button>
     <button class="ghost" onclick="testDevices()">🎤 اختبار الميكروفون والكاميرا</button>
@@ -821,7 +850,7 @@ async function openSettings(){
     <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
     <button class="ghost" onclick="toggleShowAvatar(${u.show_avatar!==false})">${u.show_avatar===false?'🖼️ إظهار صورتي للآخرين: مطفي — اضغط للتشغيل':'🖼️ إظهار صورتي للآخرين: شغال — اضغط للإطفاء'}</button>
     <p class="muted">إذا أطفأت إظهار صورتك، صورتك ما تطلع عند الباقين، وصورهم تطلع عندك عادي.</p>
-    <p class="muted">في التطبيق المثبّت (APK 1.3) الإشعار والرنة يصلان من التطبيق نفسه حتى وهو مسكّر، بشرط السماح بالإشعارات وعدم إيقاف التطبيق من إعدادات الجوال. وفي كروم يصل إشعار Push بعد التفعيل.
+    <p class="muted">في التطبيق المثبّت (APK 1.4) الإشعار والرنة يصلان من التطبيق نفسه حتى وهو مسكّر، بشرط السماح بالإشعارات وعدم إيقاف التطبيق من إعدادات الجوال. وفي كروم يصل إشعار Push بعد التفعيل.
       الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
     <button onclick="logout()">تسجيل الخروج</button>
     <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
@@ -1684,7 +1713,7 @@ function toggleCam(){if(!localStream)return;
 applyLang();
 (async()=>{initPush();if(token){try{const d=await api('/api/me');me=d.user;
   if(me.theme==='light')document.body.classList.add('light');
-  showTab('chats');}catch(e){logout();}}})();
+  showTab('chats');syncPhoneContacts(false);}catch(e){logout();}}})();
 </script>
 </body>
 </html>

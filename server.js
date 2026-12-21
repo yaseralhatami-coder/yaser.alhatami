@@ -32,7 +32,8 @@ const now = () => Date.now();
 function emptyState() {
   return { seq: 1, users: [], sessions: [], messages: [], groups: [],
     statuses: [], shorts: [], blocks: [], follows: [], saved: [],
-    chatState: {}, typing: [], pwCodes: {}, events: [] };
+    chatState: {}, typing: [], pwCodes: {}, events: [], pushSubs: [], vapid: null,
+    contacts: [] };
 }
 let S = emptyState();
 let pool = null, storageKind = 'file', saveTimer = null, saving = Promise.resolve();
@@ -107,10 +108,26 @@ function findByIdentifier(id) {
     (u.username && u.username === norm(id).replace(/^@/, ''))) || null;
 }
 const isBlocked = (a, b) => S.blocks.some(x => x.blocker === a && x.blocked === b);
+/* خصوصية: لا قائمة بكل المسجلين. يظهر فقط من أضفته برقمه/اسم مستخدمه
+   بالضبط، أو من بينك وبينه محادثة بدأت فعلاً. */
+const hasConversation = (a, b) => S.messages.some(m => !m.group_id && !m.channel &&
+  ((m.from === a && m.to === b) || (m.from === b && m.to === a)));
+const isContact = (a, b) => (S.contacts || []).some(c =>
+  c.owner === a && c.contact === b);
+const isKnown = (a, b) => a === b || isContact(a, b) || hasConversation(a, b);
+function exactLookup(q) {
+  const phone = normPhone(q), un = norm(q).replace(/^@/, '');
+  return S.users.find(u =>
+    (phone && u.phone && u.phone === phone) ||
+    (un && u.username && u.username === un)) || null;
+}
 function publicUser(u, meId) {
   const hide = u.hide_last_seen && u.id !== meId;
+  const self = u.id === meId;
   return { id: u.id, name: u.name, username: u.username || null,
-    phone: u.phone || null, email: u.email || null, avatar: u.avatar || '',
+    // خصوصية: رقم الهاتف والبريد لا يظهران لأي أحد غير صاحب الحساب
+    phone: self ? (u.phone || null) : null,
+    email: self ? (u.email || null) : null, avatar: u.avatar || '',
     online: !hide && now() - (+u.last_seen || 0) < 20000 && !u.airplane,
     last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId() };
 }
@@ -188,6 +205,139 @@ function newSession(res, user, extra) {
   save();
   send(res, 200, { token, user: publicUser(user, user.id), ...(extra || {}) });
 }
+
+
+/* ---------------- Web Push (VAPID, بلا مكتبات إضافية) ----------------
+   إشعار حقيقي والتطبيق مسكر في متصفح يدعم Push (كروم أندرويد/تطبيق مثبّت PWA).
+   داخل WebView الـAPK غالباً لا يوجد PushManager، فيبقى إشعار التطبيق المفتوح. */
+const b64u = buf => Buffer.from(buf).toString('base64url');
+const b64uDec = str => Buffer.from(String(str || ''), 'base64url');
+function ensureVapid() {
+  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_JWK) {
+    return { publicKey: process.env.VAPID_PUBLIC_KEY,
+      privateJwk: JSON.parse(process.env.VAPID_PRIVATE_JWK) };
+  }
+  if (S.vapid && S.vapid.publicKey && S.vapid.privateJwk) return S.vapid;
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec',
+    { namedCurve: 'prime256v1' });
+  const pubJwk = publicKey.export({ format: 'jwk' });
+  const raw = Buffer.concat([Buffer.from([4]),
+    b64uDec(pubJwk.x), b64uDec(pubJwk.y)]);
+  S.vapid = { publicKey: b64u(raw),
+    privateJwk: privateKey.export({ format: 'jwk' }) };
+  save();
+  return S.vapid;
+}
+function vapidAuth(endpoint) {
+  const v = ensureVapid();
+  const aud = new URL(endpoint).origin;
+  const head = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
+  const body = b64u(JSON.stringify({ aud,
+    exp: Math.floor(now() / 1000) + 12 * 3600,
+    sub: process.env.VAPID_SUBJECT || 'mailto:alhatami@example.com' }));
+  const key = crypto.createPrivateKey({ key: v.privateJwk, format: 'jwk' });
+  const sig = crypto.sign('sha256', Buffer.from(head + '.' + body),
+    { key, dsaEncoding: 'ieee-p1363' });
+  return 'vapid t=' + head + '.' + body + '.' + b64u(sig) + ', k=' + v.publicKey;
+}
+function encryptPush(sub, payload) {
+  // RFC 8291 aes128gcm
+  const uaPublic = b64uDec(sub.keys.p256dh);
+  const authSecret = b64uDec(sub.keys.auth);
+  const ecdh = crypto.createECDH('prime256v1');
+  const asPublic = ecdh.generateKeys();
+  const shared = ecdh.computeSecret(uaPublic);
+  const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
+  const prkKey = hmac(authSecret, shared);
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0'), uaPublic, asPublic]);
+  const ikm = hmac(prkKey, Buffer.concat([keyInfo, Buffer.from([1])]));
+  const salt = crypto.randomBytes(16);
+  const prk = hmac(salt, ikm);
+  const cek = hmac(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01')).subarray(0, 16);
+  const nonce = hmac(prk, Buffer.from('Content-Encoding: nonce\0\x01')).subarray(0, 12);
+  const plain = Buffer.concat([Buffer.from(payload), Buffer.from([2])]);
+  const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const ct = Buffer.concat([cipher.update(plain), cipher.final(),
+    cipher.getAuthTag()]);
+  const rs = Buffer.alloc(4); rs.writeUInt32BE(4096);
+  return Buffer.concat([salt, rs, Buffer.from([asPublic.length]), asPublic, ct]);
+}
+async function sendPushToUser(userId, title, body, tag, urgent) {
+  const subs = (S.pushSubs || []).filter(x => x.user_id === userId);
+  for (const rec of subs) {
+    try {
+      const payload = JSON.stringify({ title, body, tag: tag || 'alhatami',
+        url: '/' });
+      const r = await fetch(rec.sub.endpoint, { method: 'POST',
+        headers: { Authorization: vapidAuth(rec.sub.endpoint),
+          'Content-Encoding': 'aes128gcm',
+          'Content-Type': 'application/octet-stream',
+          TTL: urgent ? '60' : '86400', Urgency: urgent ? 'high' : 'normal' },
+        body: encryptPush(rec.sub, payload),
+        signal: AbortSignal.timeout(8000) });
+      if (r.status === 404 || r.status === 410) {
+        S.pushSubs = S.pushSubs.filter(x => x !== rec); save();
+      }
+    } catch (e) { /* إشعار فاشل لا يوقف الرسالة */ }
+  }
+}
+function pushNotify(userIds, title, body, tag, urgent) {
+  for (const id of [...new Set(userIds)]) {
+    const u = userById(id);
+    if (!u || u.airplane) continue;
+    sendPushToUser(id, title, body, tag, urgent).catch(() => {});
+  }
+}
+function kindLabel(m) {
+  return { image: '🖼️ صورة', video: '🎥 فيديو', voice: '🎤 رسالة صوتية',
+    file: '📎 ملف', location: '📍 موقع', contact: '👤 جهة اتصال',
+    sticker: m.body, poll: '📊 ' + m.body }[m.kind] || m.body;
+}
+function messageRecipients(meId, key) {
+  if (key.startsWith('u')) return [+key.slice(1)];
+  if (key.startsWith('g')) {
+    const g = S.groups.find(x => x.id === +key.slice(1));
+    return g ? g.members.filter(id => id !== meId) : [];
+  }
+  if (key === 'channel') return S.follows.filter(id => id !== meId);
+  return [];
+}
+function pushForMessage(me, key, m) {
+  if (m.scheduled_at && m.scheduled_at > now()) return;
+  const title = key === 'channel' ? '📢 قناة الحطامي'
+    : key.startsWith('g')
+      ? ((S.groups.find(x => x.id === +key.slice(1)) || {}).name || 'مجموعة') +
+        ' — ' + me.name
+      : me.name;
+  const ids = messageRecipients(me.id, key).filter(id =>
+    !(S.chatState[id + ':' + (key.startsWith('u') ? 'u' + me.id : key)] || {}).muted);
+  pushNotify(ids, title, kindLabel(m).slice(0, 120), 'msg-' + key, false);
+}
+const SW_JS = `
+self.addEventListener('push', e => {
+  let d = { title: 'دردشة الحطامي', body: 'عندك جديد', tag: 'alhatami', url: '/' };
+  try { d = { ...d, ...e.data.json() }; } catch (_) {}
+  e.waitUntil(self.registration.showNotification(d.title, {
+    body: d.body, tag: d.tag, renotify: true,
+    vibrate: [300, 120, 300, 120, 500],
+    icon: '/icon.svg', badge: '/icon.svg',
+    data: { url: d.url || '/' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then(list => {
+      for (const c of list) if ('focus' in c) return c.focus();
+      return clients.openWindow(e.notification.data.url || '/');
+    }));
+});
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+`;
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">` +
+  `<rect width="192" height="192" rx="40" fill="#000"/>` +
+  `<text x="96" y="118" font-size="72" text-anchor="middle" fill="#d4af37">✦</text>` +
+  `<text x="96" y="162" font-size="30" text-anchor="middle" fill="#d4af37">الحطامي</text></svg>`;
 
 /* ---------------- calls signaling (in-memory, incl. group mesh) ---------------- */
 const calls = new Map(), signals = [];
@@ -326,13 +476,29 @@ const server = http.createServer(async (req, res) => {
 
     /* ---------- users / chats list ---------- */
     if (P === '/api/users') {
-      const q = norm(url.searchParams.get('q') || '');
-      let list = S.users.filter(u => u.id !== me.id);
-      if (q) list = list.filter(u =>
-        norm(u.name).includes(q) || (u.username || '').includes(q) ||
-        normPhone(u.phone).includes(normPhone(q)));
+      const q = String(url.searchParams.get('q') || '').trim();
+      let list;
+      if (q) { // بحث دقيق برقم الهاتف أو اسم المستخدم كاملاً فقط
+        const found = exactLookup(q);
+        list = found && found.id !== me.id ? [found] : [];
+      } else {
+        list = S.users.filter(u => u.id !== me.id && isKnown(me.id, u.id));
+      }
       return send(res, 200, { users: list.map(u => ({ ...publicUser(u, me.id),
-        blocked: isBlocked(me.id, u.id) })) });
+        blocked: isBlocked(me.id, u.id), known: isKnown(me.id, u.id) })) });
+    }
+    if (P === '/api/contacts/add' && req.method === 'POST') {
+      const q = String(b.query || '').trim();
+      if (!q) return send(res, 400, { error: 'اكتب رقم الهاتف كاملاً مع مفتاح الدولة أو اسم المستخدم' });
+      const found = exactLookup(q);
+      if (!found) return send(res, 404,
+        { error: 'ما وجدت حساباً بهذا الرقم أو اسم المستخدم. تأكد أنه كامل ومسجل في التطبيق' });
+      if (found.id === me.id) return send(res, 400, { error: 'هذا حسابك أنت' });
+      S.contacts = S.contacts || [];
+      if (!isContact(me.id, found.id))
+        S.contacts.push({ owner: me.id, contact: found.id, created: now() });
+      save();
+      return send(res, 200, { user: publicUser(found, me.id), key: 'u' + found.id });
     }
     if (P === '/api/chats') {
       const state = k => S.chatState[me.id + ':' + k] || {};
@@ -342,17 +508,18 @@ const server = http.createServer(async (req, res) => {
       const lastFor = key => {
         const ms = S.messages.filter(m => inChat(m, me.id, key) && msgVisible(m, me.id));
         const m = ms[ms.length - 1];
-        return m ? { body: m.deleted ? '🚫 حُذفت رسالة' :
-          (m.kind === 'text' || m.kind === 'sticker' ? m.body : '📎 ' + m.kind),
-          created: m.created } : null;
+        return m ? { body: m.deleted ? '🚫 حُذفت رسالة' : kindLabel(m),
+          created: m.created, from_me: m.from === me.id,
+          read: (m.read_by || []).length > 0,
+          from_name: (userById(m.from) || {}).name || '' } : null;
       };
       const chats = [];
-      chats.push({ key: 'self', type: 'self', name: '💾 مراسلة نفسي (المحفوظة)',
+      chats.push({ key: 'self', type: 'self', avatar: '💾', name: 'مراسلة نفسي (المحفوظة)',
         unread: 0, last: lastFor('self'), ...state('self') });
-      chats.push({ key: 'channel', type: 'channel', name: '📢 قناة الحطامي',
+      chats.push({ key: 'channel', type: 'channel', avatar: '📢', name: 'قناة الحطامي',
         unread: unreadFor('channel'), last: lastFor('channel'),
         following: S.follows.includes(me.id), ...state('channel') });
-      for (const u of S.users.filter(u => u.id !== me.id)) {
+      for (const u of S.users.filter(u => u.id !== me.id && isKnown(me.id, u.id))) {
         const key = 'u' + u.id;
         chats.push({ key, type: 'user', user: publicUser(u, me.id),
           name: u.id === adminId() && me.id !== adminId() ? u.name + ' (فريق الدعم)' : u.name,
@@ -363,7 +530,7 @@ const server = http.createServer(async (req, res) => {
         const key = 'g' + g.id;
         chats.push({ key, type: 'group', group: { id: g.id, name: g.name,
           members: g.members, owner: g.owner, community: !!g.community },
-          name: (g.community ? '🌐 ' : '👥 ') + g.name,
+          avatar: g.community ? '🌐' : '👥', name: g.name,
           unread: unreadFor(key), last: lastFor(key), ...state(key) });
       }
       chats.sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0) ||
@@ -477,6 +644,7 @@ const server = http.createServer(async (req, res) => {
       try { m = makeMessage(me.id, key, b); }
       catch (e) { return send(res, 413, { error: e.message }); }
       save();
+      pushForMessage(me, key, m);
       return send(res, 200, { message: pubMsg(m, me.id) });
     }
     if (P === '/api/broadcast' && req.method === 'POST') {
@@ -484,7 +652,7 @@ const server = http.createServer(async (req, res) => {
       const ids = (b.user_ids || []).map(Number).filter(id => userById(id) && id !== me.id);
       if (!ids.length || !String(b.body || '').trim())
         return send(res, 400, { error: 'اختر أشخاصاً واكتب الرسالة' });
-      ids.forEach(id => makeMessage(me.id, 'u' + id, { body: b.body }));
+      ids.forEach(id => pushForMessage(me, 'u' + id, makeMessage(me.id, 'u' + id, { body: b.body })));
       save();
       return send(res, 200, { sent: ids.length });
     }
@@ -542,6 +710,7 @@ const server = http.createServer(async (req, res) => {
       const copy = makeMessage(me.id, key,
         { kind: m.kind === 'poll' ? 'text' : m.kind, body: m.body, data: m.data });
       save();
+      pushForMessage(me, key, copy);
       return send(res, 200, { message: pubMsg(copy, me.id) });
     }
     if (P === '/api/poll/vote' && req.method === 'POST') {
@@ -690,6 +859,32 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    /* ---------- Web Push اشتراك الإشعارات ---------- */
+    if (P === '/api/push/key')
+      return send(res, 200, { publicKey: ensureVapid().publicKey });
+    if (P === '/api/push/subscribe' && req.method === 'POST') {
+      const sub = b.subscription;
+      if (!sub || !sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth)
+        return send(res, 400, { error: 'اشتراك إشعارات غير صحيح' });
+      S.pushSubs = (S.pushSubs || []).filter(x =>
+        !(x.user_id === me.id && x.sub.endpoint === sub.endpoint));
+      S.pushSubs.push({ user_id: me.id, sub, created: now() });
+      save();
+      return send(res, 200, { ok: true, count: S.pushSubs.filter(x => x.user_id === me.id).length });
+    }
+    if (P === '/api/push/unsubscribe' && req.method === 'POST') {
+      S.pushSubs = (S.pushSubs || []).filter(x =>
+        !(x.user_id === me.id && x.sub.endpoint === b.endpoint));
+      save();
+      return send(res, 200, { ok: true });
+    }
+    if (P === '/api/push/test' && req.method === 'POST') {
+      await sendPushToUser(me.id, '🔔 دردشة الحطامي',
+        'إشعار تجريبي: إذا وصلك والتطبيق مسكر، الإشعارات شغالة ✅', 'test', true);
+      return send(res, 200, { ok: true,
+        count: (S.pushSubs || []).filter(x => x.user_id === me.id).length });
+    }
+
     /* ---------- WebRTC calls: 1-1 and group mesh signaling ---------- */
     if (P.startsWith('/api/call/')) {
       const t = now();
@@ -720,6 +915,10 @@ const server = http.createServer(async (req, res) => {
           fromName: me.name, participants, kind, status: 'ringing',
           group_id: +b.group_id || 0, created: t, accepted: [me.id], rejected: [] };
         calls.set(call.id, call);
+        pushNotify(participants.filter(id => id !== me.id),
+          '📞 مكالمة واردة من ' + me.name,
+          kind === 'video' ? 'مكالمة فيديو — افتح التطبيق ورد' : 'مكالمة صوتية — افتح التطبيق ورد',
+          'call-' + call.id, true);
         return send(res, 200, { call });
       }
       if (P === '/api/call/respond' && req.method === 'POST') {
@@ -764,6 +963,23 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: 'غير موجود' });
     }
 
+    if (P === '/sw.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8',
+        'Service-Worker-Allowed': '/' });
+      return res.end(SW_JS);
+    }
+    if (P === '/icon.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8' });
+      return res.end(ICON_SVG);
+    }
+    if (P === '/manifest.webmanifest') {
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });
+      return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
+        start_url: '/', display: 'standalone', dir: 'rtl', lang: 'ar',
+        background_color: '#000000', theme_color: '#000000',
+        icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
+          purpose: 'any' }] }));
+    }
     if (P === '/' || P === '/index.html') {
       const candidates = [path.join(__dirname, 'index.html'),
         path.join(__dirname, 'public', 'index.html')];

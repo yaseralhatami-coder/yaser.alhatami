@@ -34,7 +34,7 @@ const now = () => Date.now();
 function emptyState() {
   return { seq: 1, users: [], sessions: [], messages: [], groups: [],
     statuses: [], shorts: [], blocks: [], follows: [], saved: [],
-    chatState: {}, typing: [], pwCodes: {}, events: [], pushSubs: [], vapid: null,
+    chatState: {}, typing: [], pwCodes: {}, events: [], pushSubs: [], fcmTokens: [], vapid: null,
     contacts: [], admin_id: 0 };
 }
 let S = emptyState();
@@ -351,11 +351,103 @@ async function sendPushToUser(userId, title, body, tag, urgent) {
     } catch (e) { /* إشعار فاشل لا يوقف الرسالة */ }
   }
 }
-function pushNotify(userIds, title, body, tag, urgent) {
+
+/* ---------------- Firebase Cloud Messaging (APK 1.6 / v17) ----------------
+   إشعار مثل واتساب: يصل والتطبيق مسكّر وقابل للسحب، بلا خدمة أمامية
+   وإشعار ثابت. المفتاح الخاص لحساب خدمة Firebase لا يوضع في الكود ولا
+   GitHub أبداً؛ يُقرأ فقط من متغير بيئة Render:
+   FIREBASE_SERVICE_ACCOUNT_JSON = محتوى ملف حساب الخدمة JSON كاملاً.
+   بدونه يبقى التطبيق على خدمة الفحص الاحتياطية بإشعارها الثابت الصامت. */
+let fcmSaCache; // undefined=لم يُقرأ، null=غير مضبوط/غير صالح
+function firebaseServiceAccount() {
+  if (fcmSaCache !== undefined) return fcmSaCache;
+  const raw = String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return (fcmSaCache = null);
+  try {
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch (_) { parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); }
+    if (!parsed.client_email || !parsed.private_key ||
+        !(parsed.project_id || process.env.FIREBASE_PROJECT_ID))
+      return (fcmSaCache = null);
+    parsed.private_key = String(parsed.private_key).replace(/\\n/g, '\n');
+    parsed.project_id = parsed.project_id || process.env.FIREBASE_PROJECT_ID;
+    return (fcmSaCache = parsed);
+  } catch (_) { return (fcmSaCache = null); }
+}
+const fcmConfigured = () => !!firebaseServiceAccount();
+let fcmAccess = { token: '', exp: 0 };
+async function fcmAccessToken() {
+  if (fcmAccess.token && fcmAccess.exp > now() + 60000) return fcmAccess.token;
+  const sa = firebaseServiceAccount();
+  if (!sa) return '';
+  const tokenUri = sa.token_uri || 'https://oauth2.googleapis.com/token';
+  const iat = Math.floor(now() / 1000);
+  const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const body = b64u(JSON.stringify({ iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: tokenUri, iat, exp: iat + 3600 }));
+  const sig = crypto.sign('sha256', Buffer.from(head + '.' + body),
+    sa.private_key);
+  const jwt = head + '.' + body + '.' + b64u(sig);
+  const r = await fetch(tokenUri, { method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt }),
+    signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error('FCM OAuth ' + r.status);
+  const d = await r.json();
+  fcmAccess = { token: d.access_token || '',
+    exp: now() + Math.max(60, (+d.expires_in || 3600) - 120) * 1000 };
+  return fcmAccess.token;
+}
+async function sendFcmToUser(userId, title, body, tag, urgent, data) {
+  const sa = firebaseServiceAccount();
+  if (!sa) return 0;
+  const recs = (S.fcmTokens || []).filter(x => x.user_id === userId);
+  if (!recs.length) return 0;
+  let access = '';
+  try { access = await fcmAccessToken(); } catch (_) { return 0; }
+  if (!access) return 0;
+  let sent = 0;
+  const payloadData = { title: String(title || 'دردشة الحطامي').slice(0, 120),
+    body: String(body || '').slice(0, 240), tag: String(tag || 'alhatami'),
+    type: String((data && data.type) || 'message'),
+    key: String((data && data.key) || ''),
+    call_id: String((data && data.call_id) || ''),
+    kind: String((data && data.kind) || '') };
+  for (const rec of recs) {
+    try {
+      const r = await fetch('https://fcm.googleapis.com/v1/projects/' +
+        encodeURIComponent(sa.project_id) + '/messages:send', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + access,
+          'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: { token: rec.token,
+          data: payloadData,
+          android: { priority: 'HIGH',
+            ttl: urgent ? '60s' : '86400s',
+            collapse_key: String(tag || 'alhatami').replace(/[^\w.-]/g, '_').slice(0, 64) } } }),
+        signal: AbortSignal.timeout(10000) });
+      if (r.ok) { sent++; rec.last_used = now(); }
+      else {
+        const txt = await r.text().catch(() => '');
+        if (r.status === 404 || /UNREGISTERED|registration-token-not-registered/i.test(txt)) {
+          S.fcmTokens = S.fcmTokens.filter(x => x !== rec); save();
+        }
+      }
+    } catch (_) { /* إشعار FCM فاشل لا يوقف الرسالة */ }
+  }
+  return sent;
+}
+
+function pushNotify(userIds, title, body, tag, urgent, data) {
   for (const id of [...new Set(userIds)]) {
     const u = userById(id);
     if (!u || u.airplane) continue;
     sendPushToUser(id, title, body, tag, urgent).catch(() => {});
+    sendFcmToUser(id, title, body, tag, urgent, data).catch(() => {});
   }
 }
 function kindLabel(m) {
@@ -381,7 +473,8 @@ function pushForMessage(me, key, m) {
       : me.name;
   const ids = messageRecipients(me.id, key).filter(id =>
     !(S.chatState[id + ':' + (key.startsWith('u') ? 'u' + me.id : key)] || {}).muted);
-  pushNotify(ids, title, kindLabel(m).slice(0, 120), 'msg-' + key, false);
+  pushNotify(ids, title, kindLabel(m).slice(0, 120), 'msg-' + key, false,
+    { type: 'message', key });
 }
 const SW_JS = `
 self.addEventListener('push', e => {
@@ -418,7 +511,8 @@ const server = http.createServer(async (req, res) => {
   const P = url.pathname;
   try {
     if (P === '/api/health')
-      return send(res, 200, { ok: true, storage: storageKind, users: S.users.length });
+      return send(res, 200, { ok: true, storage: storageKind, users: S.users.length,
+        fcm_configured: fcmConfigured() });
 
     /* ---------- auth ---------- */
     if (req.method === 'POST' && P === '/api/register') {
@@ -1065,10 +1159,41 @@ const server = http.createServer(async (req, res) => {
       save();
       return send(res, 200, { ok: true });
     }
+    if (P === '/api/fcm/register' && req.method === 'POST') {
+      const fcmToken = String(b.token || '').trim();
+      if (fcmToken.length < 20 || fcmToken.length > 4096 || /\s/.test(fcmToken))
+        return send(res, 400, { error: 'توكن إشعارات غير صحيح' });
+      S.fcmTokens = (S.fcmTokens || []).filter(x => x.token !== fcmToken);
+      S.fcmTokens.push({ user_id: me.id, token: fcmToken,
+        platform: String(b.platform || 'android').slice(0, 30),
+        created: now(), last_used: now() });
+      // حد أجهزة لكل حساب حتى لا تتكدس التوكنات القديمة
+      const mine = S.fcmTokens.filter(x => x.user_id === me.id);
+      if (mine.length > 5) {
+        const drop = new Set(mine.slice(0, mine.length - 5));
+        S.fcmTokens = S.fcmTokens.filter(x => !drop.has(x));
+      }
+      save();
+      return send(res, 200, { ok: true, fcm_configured: fcmConfigured(),
+        fallback: !fcmConfigured(),
+        count: S.fcmTokens.filter(x => x.user_id === me.id).length });
+    }
+    if (P === '/api/fcm/unregister' && req.method === 'POST') {
+      const fcmToken = String(b.token || '').trim();
+      S.fcmTokens = (S.fcmTokens || []).filter(x =>
+        !(x.user_id === me.id && (!fcmToken || x.token === fcmToken)));
+      save();
+      return send(res, 200, { ok: true });
+    }
     if (P === '/api/push/test' && req.method === 'POST') {
       await sendPushToUser(me.id, '🔔 دردشة الحطامي',
         'إشعار تجريبي: إذا وصلك والتطبيق مسكر، الإشعارات شغالة ✅', 'test', true);
-      return send(res, 200, { ok: true,
+      const fcmSent = await sendFcmToUser(me.id, '🔔 دردشة الحطامي',
+        'إشعار تجريبي: إذا وصلك والتطبيق مسكر وتقدر تسحبه، إشعارات FCM شغالة ✅',
+        'test', true, { type: 'message', key: '' });
+      return send(res, 200, { ok: true, fcm_configured: fcmConfigured(),
+        fcm_sent: fcmSent,
+        fcm_count: (S.fcmTokens || []).filter(x => x.user_id === me.id).length,
         count: (S.pushSubs || []).filter(x => x.user_id === me.id).length });
     }
 
@@ -1105,7 +1230,8 @@ const server = http.createServer(async (req, res) => {
         pushNotify(participants.filter(id => id !== me.id),
           '📞 مكالمة واردة من ' + me.name,
           kind === 'video' ? 'مكالمة فيديو — افتح التطبيق ورد' : 'مكالمة صوتية — افتح التطبيق ورد',
-          'call-' + call.id, true);
+          'call-' + call.id, true,
+          { type: 'call', call_id: call.id, kind });
         return send(res, 200, { call });
       }
       if (P === '/api/call/respond' && req.method === 'POST') {

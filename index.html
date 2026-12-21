@@ -579,7 +579,7 @@ async function submitAuth(){$('err').textContent='';try{
     $('err').textContent='اكتب الرقم السري (التحقق بخطوتين) واضغط دخول';return;}
   token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;initPush();
   if(d.recovery_code)alert('رمز الاستعادة: '+d.recovery_code+'\nاحفظه عندك، به تستعيد كلمة المرور. لا ترسله لأحد.');
-  showTab('chats');syncPhoneContacts(false);
+  showTab('chats');syncPhoneContacts(false);registerFcm();
 }catch(e){$('err').textContent=e.message;}}
 async function resetPassword(){
   const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم');if(!identifier)return;
@@ -588,7 +588,8 @@ async function resetPassword(){
   try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),recovery,password});
     token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');syncPhoneContacts(false);
     alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
-function logout(){token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
+function logout(){try{if(window.HatamiAndroid&&HatamiAndroid.unregisterFcm)HatamiAndroid.unregisterFcm();}catch(e){}
+  token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
   clearInterval(timer);clearInterval(callTimer);callTimer=null;cleanupCall();
   $('tabs').classList.add('hidden');show('auth');}
 function show(id){['auth','home','chat','statusSec','shortsSec','updatesSec',
@@ -887,7 +888,7 @@ async function openSettings(){
     <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
     <button class="ghost" onclick="toggleShowAvatar(${u.show_avatar!==false})">${u.show_avatar===false?'🖼️ إظهار صورتي للآخرين: مطفي — اضغط للتشغيل':'🖼️ إظهار صورتي للآخرين: شغال — اضغط للإطفاء'}</button>
     <p class="muted">إذا أطفأت إظهار صورتك، صورتك ما تطلع عند الباقين، وصورهم تطلع عندك عادي.</p>
-    <p class="muted">في التطبيق المثبّت (APK 1.5) الإشعار والرنة يصلان من التطبيق نفسه حتى وهو مسكّر، بشرط السماح بالإشعارات وعدم إيقاف التطبيق من إعدادات الجوال. إشعار الخدمة الثابت صامت وصغير بأدنى أهمية؛ أندرويد يلزم التطبيق بإشعار ثابت صغير ما دام يفحص الرسائل والمكالمات في الخلفية، فما يقدر يختفي تماماً وإلا توقفت الرنة والإشعارات. وفي كروم يصل إشعار Push بعد التفعيل.
+    <p class="muted">إشعارات مثل واتساب (v17 + APK 1.6): الرسالة والمكالمة توصلان بإشعار FCM والتطبيق مسكّر، والإشعار تقدر تسحبه فيروح، وبلا إشعار ثابت معلّق. يلزم ضبط مفتاح Firebase الخاص في Render فقط (متغير FIREBASE_SERVICE_ACCOUNT_JSON) والسماح بالإشعارات. إذا ما انضبط المفتاح بعد أو تعطل FCM، يشتغل الاحتياطي القديم تلقائياً: خدمة فحص بإشعار ثابت صامت صغير حتى توصل الرنة والإشعارات. وفي كروم يصل إشعار Push بعد التفعيل.
       الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
     <button onclick="logout()">تسجيل الخروج</button>
     <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
@@ -944,9 +945,16 @@ function beep(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAu
   g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.7);
   o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.7);}catch(e){}}
 let swReg=null;
+/* FCM في APK 1.6: التطبيق يسجل توكنه عند الخادم بعد الدخول، فتصل
+   الرسالة/المكالمة بإشعار قابل للسحب والتطبيق مسكّر وبلا إشعار ثابت.
+   إذا الخادم ما فيه مفتاح Firebase بعد، التطبيق يبقي خدمة الفحص
+   الاحتياطية (إشعار ثابت صامت) حتى ينضبط المفتاح في Render. */
+function registerFcm(){try{
+  if(window.HatamiAndroid&&HatamiAndroid.registerFcm)HatamiAndroid.registerFcm();
+}catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=16');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=17');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -963,9 +971,13 @@ async function subscribePush(){
   await post('/api/push/subscribe',{subscription:sub.toJSON()});
   return sub;}
 async function testPush(){
-  try{await subscribePush();
+  try{registerFcm();
+    if(!(window.HatamiAndroid&&HatamiAndroid.registerFcm))await subscribePush();
+    await new Promise(r=>setTimeout(r,1200));
     const d=await post('/api/push/test');
-    alert(d.count?'أرسلت إشعاراً تجريبياً 🔔 اقفل التطبيق وشوف يوصلك ولا لا'
+    alert(d.fcm_sent?'أرسلت إشعار FCM تجريبياً 🔔 اقفل التطبيق وشوف يوصلك وتقدر تسحبه ولا لا'
+      :d.count?'أرسلت إشعاراً تجريبياً 🔔 اقفل التطبيق وشوف يوصلك ولا لا'
+      :d.fcm_count&&!d.fcm_configured?'توكن جوالك مسجل ✅ باقي ضبط مفتاح Firebase الخاص في Render، وحتى ينضبط يشتغل الاحتياطي بالإشعار الثابت الصامت'
       :'ما في اشتراك إشعارات بعد، فعّل الإشعارات أولاً');
   }catch(e){alert(e.message);}}
 function notify(title,body){beep();if(navigator.vibrate)navigator.vibrate([200,100,200]);
@@ -977,15 +989,17 @@ function notify(title,body){beep();if(navigator.vibrate)navigator.vibrate([200,1
     else try{new Notification(title,{body,tag:'alhatami'});}catch(e){}}}
 async function enableNotifications(){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  if(window.HatamiAndroid&&HatamiAndroid.registerFcm){registerFcm();
+    return alert('إشعارات مثل واتساب شغالة من التطبيق نفسه ✅ اسمح بالإشعارات إذا طلبها الجوال. الإشعار يوصلك والتطبيق مسكّر وتقدر تسحبه فيروح، وبلا إشعار ثابت إذا مفتاح Firebase مضبوط في Render.');}
   if(!('Notification' in window))
-    return alert('إشعارات التطبيق المثبّت تشتغل من خدمة التطبيق نفسه ✅ اسمح بالإشعارات إذا طلبها الجوال، ولا توقف التطبيق من إعدادات البطارية.');
+    return alert('إشعارات التطبيق المثبّت تشتغل من التطبيق نفسه ✅ اسمح بالإشعارات إذا طلبها الجوال.');
   const p=await Notification.requestPermission();
   if(p!=='granted')
     return alert('ما سمحت بالإشعارات. صوت التنبيه والاهتزاز والرنة يشتغلان والتطبيق مفتوح.');
   try{await subscribePush();
     alert('تم تفعيل الإشعارات ✅ حتى والتطبيق مسكر (في هذا المتصفح). جرّب زر إشعار تجريبي في الإعدادات.');
   }catch(e){
-    alert('الإشعارات شغالة والتطبيق مفتوح أو في الخلفية. في التطبيق المثبّت تصل من خدمته حتى وهو مسكّر.');}}
+    alert('الإشعارات شغالة والتطبيق مفتوح أو في الخلفية. في التطبيق المثبّت (APK 1.6) تصل بـFCM حتى وهو مسكّر وقابلة للسحب.');}}
 let knownUnread={},firstLoad=true;
 function checkNewMessages(chats){let total=0;
   for(const c of chats){total+=c.unread||0;
@@ -1750,7 +1764,7 @@ function toggleCam(){if(!localStream)return;
 applyLang();
 (async()=>{initPush();if(token){try{const d=await api('/api/me');me=d.user;
   if(me.theme==='light')document.body.classList.add('light');
-  showTab('chats');syncPhoneContacts(false);}catch(e){logout();}}})();
+  showTab('chats');syncPhoneContacts(false);registerFcm();}catch(e){logout();}}})();
 </script>
 </body>
 </html>

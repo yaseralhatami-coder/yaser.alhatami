@@ -997,7 +997,7 @@ const server = http.createServer(async (req, res) => {
     if (P === '/api/typing' && req.method === 'POST') {
       const key = String(b.key || (b.to ? 'u' + b.to : ''));
       S.typing = S.typing.filter(t => !(t.from === me.id && t.key === key));
-      S.typing.push({ from: me.id, key, until: now() + 4000 });
+      S.typing.push({ from: me.id, key, until: now() + 7000 });
       return send(res, 200, { ok: true });
     }
 

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>دردشة الحطامي</title>
-<link rel="manifest" href="/manifest.webmanifest?v=16">
+<link rel="manifest" href="/manifest.webmanifest?v=18">
 <meta name="theme-color" content="#000000">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v15: admin at top of menu -->
+<!-- alhatami-chat v18: fullscreen call, small bottom buttons, ICE restart, typing perf -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -56,22 +56,45 @@
   .grid button{background:#262626;font-size:24px;padding:8px 0;margin:0}
   .stickers{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
   .stickers button{background:#262626;color:#f5eeda;font-size:15px;padding:12px 2px;margin:0}
-  #callOverlay{position:fixed;inset:0;background:#000;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center;overflow:auto}
-  /* مكالمة فيديو مثل واتساب: صورة كبيرة وصورة صغيرة فوقها، والضغط يبدّل بينهما */
-  #callStage{position:relative;width:100%;max-width:520px;margin:0 auto}
+  /* v18 مكالمة مثل واتساب: صورة الطرف الآخر كاملة على شاشة الجوال،
+     صورتك صغيرة فوقها، وأزرار صغيرة دائرية تحت */
+  #callOverlay{position:fixed;inset:0;background:#000;z-index:60;display:flex;
+    flex-direction:column;align-items:center;justify-content:flex-end;gap:8px;
+    padding:14px 12px calc(14px + env(safe-area-inset-bottom));text-align:center;overflow:hidden}
+  #callTitle{position:relative;z-index:5;color:#fff!important;font-size:21px;
+    text-shadow:0 1px 8px rgba(0,0,0,.9);margin-top:auto}
+  #callState{position:relative;z-index:5;color:#f5eeda;font-size:15px;
+    text-shadow:0 1px 8px rgba(0,0,0,.9)}
+  #callOverlay.video-mode #callTitle{margin-top:0;position:absolute;
+    top:calc(14px + env(safe-area-inset-top));left:12px;right:12px}
+  #callOverlay.video-mode #callState{position:absolute;
+    top:calc(46px + env(safe-area-inset-top));left:12px;right:12px}
+  #callStage{position:absolute;inset:0;width:100%;height:100%;margin:0;background:#000}
   #remoteVideo,#localVideo{background:#1a1a1a;object-fit:cover;cursor:pointer}
-  #callStage .main-video{display:block;width:100%;height:56vh;height:56dvh;
-    max-height:560px;border-radius:18px}
-  #callStage .pip-video{position:absolute;bottom:10px;inset-inline-end:10px;z-index:3;
-    width:104px;height:150px;border-radius:12px;border:2px solid #d4af37;
+  #callStage .main-video{position:absolute;inset:0;display:block;width:100%;
+    height:100%;max-height:none;border-radius:0}
+  #callStage .pip-video{position:absolute;bottom:104px;inset-inline-end:12px;z-index:4;
+    width:84px;height:118px;border-radius:12px;border:2px solid rgba(212,175,55,.9);
     box-shadow:0 2px 12px rgba(0,0,0,.7)}
   #localVideo.mirror{transform:scaleX(-1)!important}
-  .tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-  .tiles video{width:150px;border-radius:12px;background:#222}
-  .callbtns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-  .callbtns button{width:auto;padding:13px 20px;border-radius:50px}
+  .tiles{position:absolute;inset:0;display:grid;gap:2px;background:#000;
+    grid-template-columns:repeat(auto-fit,minmax(45%,1fr));align-content:stretch}
+  .tiles video{width:100%;height:100%;min-height:0;object-fit:cover;border-radius:0;background:#222}
+  #callHint{position:relative;z-index:5;color:#f5eeda;font-size:12px;
+    text-shadow:0 1px 6px rgba(0,0,0,.9)}
+  .callbtns{position:relative;z-index:6;display:flex;gap:9px;justify-content:center;
+    align-items:center;flex-wrap:nowrap;max-width:100%;padding:8px 10px;border-radius:999px;
+    background:rgba(0,0,0,.45)}
+  .callbtns button{flex:0 0 auto;width:48px;height:48px;min-width:48px;margin:0;padding:0;
+    border-radius:50%;font-size:20px;line-height:1;display:flex;align-items:center;
+    justify-content:center;background:rgba(38,38,38,.92);color:#f5eeda;
+    border:1px solid rgba(212,175,55,.55)}
+  .callbtns button.danger{width:54px;height:54px;min-width:54px;background:#c0392b;color:#fff;border-color:#c0392b}
+  .callbtns button.ok{width:54px;height:54px;min-width:54px;background:#27ae60;color:#fff;border-color:#27ae60}
+  .callbtns button.off{background:#d4af37;color:#000}
   button.danger{background:#c0392b;color:#fff}button.ok{background:#27ae60;color:#fff}
-  .diag{color:#cbbd8f;font-size:14px}
+  .diag{position:relative;z-index:5;color:#f5eeda;font-size:13px;min-height:18px;
+    text-shadow:0 1px 6px rgba(0,0,0,.9)}
   .status-ring{border:3px solid #d4af37;border-radius:50%;width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:26px;background:#262626}
   .shortvid{width:100%;max-height:70vh;background:#000;border-radius:16px}
   /* قائمة محادثات مثل واتساب: صورة + اسم + آخر رسالة + وقت + غير مقروء */
@@ -393,16 +416,16 @@
   <audio id="remoteAudio" autoplay></audio>
   <div class="diag" id="callDiag"></div>
   <div class="callbtns" id="incomingBtns">
-    <button class="ok" onclick="answerCall(true)">✅ قبول</button>
-    <button class="danger" onclick="answerCall(false)">❌ رفض</button>
+    <button class="ok" onclick="answerCall(true)" title="قبول" aria-label="قبول">📞</button>
+    <button class="danger" onclick="answerCall(false)" title="رفض" aria-label="رفض">📴</button>
   </div>
   <div class="callbtns hidden" id="inCallBtns">
-    <button class="ghost" id="muteBtn" onclick="toggleMute()">🔇 كتم</button>
-    <button class="ghost" onclick="playRemote(true)">🔊 مكبر الصوت</button>
-    <button class="ghost hidden" id="camBtn" onclick="toggleCam()">📷 الكاميرا</button>
-    <button class="ghost hidden" id="switchCamBtn" onclick="switchCamera()">🔄 الكاميرا الخلفية</button>
-    <button class="ghost hidden" id="swapViewBtn" onclick="swapCallView()">⛶ تكبير صورتي</button>
-    <button class="danger" onclick="endCall()">📴 إنهاء</button>
+    <button id="muteBtn" onclick="toggleMute()" title="كتم" aria-label="كتم">🎤</button>
+    <button onclick="playRemote(true)" title="مكبر الصوت" aria-label="مكبر الصوت">🔊</button>
+    <button class="hidden" id="camBtn" onclick="toggleCam()" title="الكاميرا" aria-label="الكاميرا">📷</button>
+    <button class="hidden" id="switchCamBtn" onclick="switchCamera()" title="الكاميرا الخلفية" aria-label="تبديل الكاميرا">🔄</button>
+    <button class="hidden" id="swapViewBtn" onclick="swapCallView()" title="تكبير صورتي" aria-label="تكبير صورتي">⛶</button>
+    <button class="danger" onclick="endCall()" title="إنهاء" aria-label="إنهاء">📴</button>
   </div>
 </div>
 
@@ -600,10 +623,15 @@ function show(id){['auth','home','chat','statusSec','shortsSec','updatesSec',
   $('tabs').classList.toggle('hidden',id==='chat'||id==='auth');
   syncChatHeight();}
 // مكان الكتابة فوق لوحة المفاتيح: ارتفاع المحادثة على قد الشاشة الظاهرة
-function syncChatHeight(){const el=$('chat');if(!el)return;
-  if(el.classList.contains('hidden')){el.style.height='';el.style.top='';return;}
-  const vv=window.visualViewport;
-  if(vv){el.style.height=vv.height+'px';el.style.top=vv.offsetTop+'px';}}
+let syncHraf=0,lastSyncH='';
+function syncChatHeight(){ // مرة في إطار الرسم، وفقط إذا تغيّر الارتفاع فعلاً
+  if(syncHraf)return;
+  syncHraf=requestAnimationFrame(()=>{syncHraf=0;const el=$('chat');if(!el)return;
+    if(el.classList.contains('hidden')){el.style.height='';el.style.top='';lastSyncH='';return;}
+    const vv=window.visualViewport;if(!vv)return;
+    const key=Math.round(vv.height)+'|'+Math.round(vv.offsetTop);
+    if(key===lastSyncH)return;lastSyncH=key;
+    el.style.height=vv.height+'px';el.style.top=vv.offsetTop+'px';});}
 if(window.visualViewport){visualViewport.addEventListener('resize',syncChatHeight);
   visualViewport.addEventListener('scroll',syncChatHeight);}
 window.addEventListener('resize',syncChatHeight);
@@ -888,7 +916,7 @@ async function openSettings(){
     <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
     <button class="ghost" onclick="toggleShowAvatar(${u.show_avatar!==false})">${u.show_avatar===false?'🖼️ إظهار صورتي للآخرين: مطفي — اضغط للتشغيل':'🖼️ إظهار صورتي للآخرين: شغال — اضغط للإطفاء'}</button>
     <p class="muted">إذا أطفأت إظهار صورتك، صورتك ما تطلع عند الباقين، وصورهم تطلع عندك عادي.</p>
-    <p class="muted">إشعارات مثل واتساب (v17 + APK 1.6): الرسالة والمكالمة توصلان بإشعار FCM والتطبيق مسكّر، والإشعار تقدر تسحبه فيروح، وبلا إشعار ثابت معلّق. يلزم ضبط مفتاح Firebase الخاص في Render فقط (متغير FIREBASE_SERVICE_ACCOUNT_JSON) والسماح بالإشعارات. إذا ما انضبط المفتاح بعد أو تعطل FCM، يشتغل الاحتياطي القديم تلقائياً: خدمة فحص بإشعار ثابت صامت صغير حتى توصل الرنة والإشعارات. وفي كروم يصل إشعار Push بعد التفعيل.
+    <p class="muted">إشعارات مثل واتساب (v18 + APK 1.6): الرسالة والمكالمة توصلان بإشعار FCM والتطبيق مسكّر، والإشعار تقدر تسحبه فيروح، وبلا إشعار ثابت معلّق. يلزم ضبط مفتاح Firebase الخاص في Render فقط (متغير FIREBASE_SERVICE_ACCOUNT_JSON) والسماح بالإشعارات. إذا ما انضبط المفتاح بعد أو تعطل FCM، يشتغل الاحتياطي القديم تلقائياً: خدمة فحص بإشعار ثابت صامت صغير حتى توصل الرنة والإشعارات. وفي كروم يصل إشعار Push بعد التفعيل.
       الإعدادات والتصميم يغيّرهما صاحب التطبيق بطلب منه، وكل مستخدم يعدّل حسابه فقط.</p>
     <button onclick="logout()">تسجيل الخروج</button>
     <button class="ghost" onclick="$('settings').classList.add('hidden')">إغلاق الإعدادات</button>`;
@@ -954,7 +982,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=17');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=18');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1242,7 +1270,8 @@ async function openChat(key,name){
   await loadMsgs();
   clearInterval(timer);
   timer=setInterval(()=>{loadMsgs();
-    api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},3000);}
+    if(Date.now()-lastKeyAt>1500) // لا طلبات ثقيلة أثناء الكتابة
+      api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},4000);}
 function backHome(){chat=null;showTab('chats');}
 function chatInfo(){return chatsCache.find(c=>c.key===(chat&&chat.key))||{};}
 function buildChatMenu(){
@@ -1328,8 +1357,10 @@ function renderMsg(m){
     <span class="meta">${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
     ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}
     ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${m.read?'✓✓':'✓'}</span>`:''}</span></div>`;}
-let lastMsgs=[], msgsStickBottom=true, lastMsgsSig='';
-async function loadMsgs(){if(!chat)return;try{
+let lastMsgs=[], msgsStickBottom=true, lastMsgsSig='', loadMsgsBusy=false, loadMsgsAgain=false, lastKeyAt=0;
+async function loadMsgs(){if(!chat)return;
+  if(loadMsgsBusy){loadMsgsAgain=true;return;} // لا طلبات متراكمة تعلّق الكتابة
+  loadMsgsBusy=true;try{
   const q=$('chatSearch').classList.contains('hidden')?'':$('chatSearch').value;
   const d=await api('/api/messages?key='+chat.key+(q?'&q='+encodeURIComponent(q):''));
   $('chatStatus').textContent=d.typing?'يكتب الآن…':
@@ -1351,6 +1382,10 @@ async function loadMsgs(){if(!chat)return;try{
       Object.keys(m.reactions||{}).length,
       m.data&&m.data.votes?Object.keys(m.data.votes).length:0].join(':')).join(',');
   if(sig===lastMsgsSig)return;
+  // أثناء الكتابة لا نعيد بناء الرسائل: نؤجل الرسم حتى يهدأ الإصبع
+  if(document.activeElement===$('body')&&Date.now()-lastKeyAt<900&&lastMsgsSig){
+    clearTimeout(loadMsgs.deferT);
+    loadMsgs.deferT=setTimeout(loadMsgs,950);return;}
   lastMsgsSig=sig;
   const atBottom=msgsStickBottom||
     box.scrollHeight-box.scrollTop-box.clientHeight<90;
@@ -1359,14 +1394,17 @@ async function loadMsgs(){if(!chat)return;try{
     '<p class="muted">لا رسائل بعد، ابدأ الكلام</p>';
   box.scrollTop=atBottom?box.scrollHeight:oldTop;
   msgsStickBottom=false;
-}catch(e){}}
+}catch(e){}finally{loadMsgsBusy=false;
+  if(loadMsgsAgain){loadMsgsAgain=false;loadMsgs();}}}
 async function votePoll(id,choice){await post('/api/poll/vote',{id,choice});loadMsgs();}
 let lastTyping=0,typingTimer=null;
-function typing(){ // مؤجل: يرسل بعد توقف قصير، ومرة كل 4 ثوانٍ كحد أقصى
-  if(!chat)return;clearTimeout(typingTimer);
-  typingTimer=setTimeout(()=>{if(chat&&Date.now()-lastTyping>4000){
+function typing(){ // مؤجل: يرسل بعد توقف، ومرة كل 5 ثوانٍ كحد أقصى
+  if(!chat||Date.now()-lastTyping<5000&&typingTimer)return;
+  clearTimeout(typingTimer);
+  typingTimer=setTimeout(()=>{typingTimer=null;
+    if(chat&&Date.now()-lastTyping>5000){
     lastTyping=Date.now();
-    post('/api/typing',{key:chat.key}).catch(()=>{});}},700);}
+    post('/api/typing',{key:chat.key}).catch(()=>{});}},1200);}
 async function sendKind(kind,body,data,extra){
   try{await post('/api/messages',{key:chat.key,kind,body,data,
     reply_to:replyTo,burn:burnMode,...(extra||{})});
@@ -1382,15 +1420,16 @@ async function sendMsg(){const body=$('body').value.trim();if(!body)return;
   await sendKind('text',body,{});}
 $('body').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMsg();}});
-let composerHas=null,composerRaf=0;
-function composerInput(){typing();
-  const b=$('body'),has=b.value.trim().length>0;
+let composerHas=null,composerRaf=0,composerLines=1;
+function composerInput(){lastKeyAt=Date.now();typing();
+  const b=$('body'),has=/\S/.test(b.value);
   if(has!==composerHas){composerHas=has;
     $('sendBtn').classList.toggle('hidden',!has);
     $('micBtn').classList.toggle('hidden',has);}
   // قياس الارتفاع (scrollHeight) يعلّق الكتابة إذا تكرر مع كل حرف:
   // نقيس فقط عند سطر جديد/نص طويل، ومرة واحدة في إطار الرسم
-  if(b.value.includes('\n')||b.value.length>45||b.style.height){
+  const lines=b.value.split('\n').length;
+  if(lines!==composerLines||b.value.length>90){composerLines=lines;
     if(composerRaf)return;
     composerRaf=requestAnimationFrame(()=>{composerRaf=0;
       b.style.height='auto';
@@ -1574,13 +1613,16 @@ const ICE={iceServers:[
   iceCandidatePoolSize:4};
 let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
 let camFacing='user',callSwapped=false,switchingCam=false;
+let pollBusy=false,iceRestartT={},iceRestartN={},offerBusy={};
 function startCallPoll(){if(callTimer||!token)return;pollCalls();
-  callTimer=setInterval(pollCalls,1500);}
-async function pollCalls(){if(!token)return;try{
-  const d=await api('/api/call/poll?since='+signalSince);signalSince=d.seq;
+  callTimer=setInterval(pollCalls,1200);}
+async function pollCalls(){if(!token||pollBusy)return;pollBusy=true;try{
+  const d=await api('/api/call/poll?since='+signalSince);
   for(const c of d.calls)await onCallState(c);
-  for(const s of d.signals)await onSignal(s);
-}catch(e){}}
+  for(const s of d.signals){try{await onSignal(s);}catch(e){
+    diag('تعثر الاتصال لحظة، أعيد المحاولة…');}}
+  signalSince=d.seq; // لا نتقدم قبل معالجة الإشارات حتى لا تضيع
+}catch(e){}finally{pollBusy=false;}}
 async function onCallState(c){
   if(c.from!==me.id&&c.status==='ringing'&&!call&&!c.accepted.includes(me.id)
      &&!c.rejected.includes(me.id)){
@@ -1607,16 +1649,22 @@ async function onSignal(s){
   if(!call||s.callId!==call.id)return;
   const pid=s.from;
   if(s.type==='offer'){await ensurePc(pid);
+    if(pcs[pid].signalingState==='have-local-offer'){
+      try{await pcs[pid].setLocalDescription({type:'rollback'});}catch(e){}}
     await pcs[pid].setRemoteDescription(s.data);
     for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
     pendingIce[pid]=[];
     const ans=await pcs[pid].createAnswer();
     await pcs[pid].setLocalDescription(ans);
-    await sendSignal('answer',ans,pid);$('callState').textContent='متصل';}
+    await sendSignal('answer',ans,pid);
+    if($('callState').textContent.indexOf('متصل')<0)
+      $('callState').textContent='جارٍ الاتصال…';}
   else if(s.type==='answer'&&pcs[pid]){
     await pcs[pid].setRemoteDescription(s.data);
     for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
-    pendingIce[pid]=[];$('callState').textContent='متصل';}
+    pendingIce[pid]=[];
+    if($('callState').textContent.indexOf('متصل')<0)
+      $('callState').textContent='جارٍ الاتصال…';}
   else if(s.type==='ice'){
     if(pcs[pid]&&pcs[pid].remoteDescription)
       await pcs[pid].addIceCandidate(s.data).catch(()=>{});
@@ -1627,7 +1675,9 @@ async function getMedia(kind){
   camFacing='user';callSwapped=false;
   localStream=await navigator.mediaDevices.getUserMedia(
     {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
-     video:kind==='video'?{facingMode:'user'}:false});
+     video:kind==='video'?{facingMode:'user',
+       width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}:false});
+  $('callOverlay').classList.toggle('video-mode',kind==='video');
   $('localVideo').srcObject=localStream;
   const vid=kind==='video',grp=!!(call&&call.group_id);
   $('callStage').classList.toggle('hidden',!vid);
@@ -1646,15 +1696,17 @@ function applyCallView(){
   l.classList.toggle('main-video',callSwapped);
   l.classList.toggle('pip-video',!callSwapped);
   l.classList.toggle('mirror',camFacing==='user');
-  $('swapViewBtn').textContent=callSwapped?'⛶ تصغير صورتي':'⛶ تكبير صورتي';}
+  $('swapViewBtn').title=callSwapped?'تصغير صورتي':'تكبير صورتي';
+  $('swapViewBtn').setAttribute('aria-label',$('swapViewBtn').title);}
 function swapCallView(){
   if(!localStream||!localStream.getVideoTracks().length)return;
   if(call&&call.group_id)return;
   callSwapped=!callSwapped;applyCallView();
   diag(callSwapped?'صورتك كبيرة وصورة المتصل صغيرة':'صورة المتصل كبيرة وصورتك صغيرة');}
 function updateCamBtns(){
-  $('switchCamBtn').textContent=camFacing==='user'
-    ?'🔄 الكاميرا الخلفية':'🔄 الكاميرا الأمامية';}
+  $('switchCamBtn').title=camFacing==='user'
+    ?'الكاميرا الخلفية':'الكاميرا الأمامية';
+  $('switchCamBtn').setAttribute('aria-label',$('switchCamBtn').title);}
 // تبديل الكاميرا الأمامية والخلفية أثناء المكالمة دون قطعها
 async function switchCamera(){
   if(switchingCam||!localStream)return;
@@ -1708,18 +1760,66 @@ async function ensurePc(pid){
     diag('وصل '+(e.track.kind==='audio'?'صوت':'فيديو')+' الطرف الثاني');};
   pc.onicecandidate=e=>{if(e.candidate)
     sendSignal('ice',e.candidate.toJSON(),pid).catch(()=>{});};
-  pc.oniceconnectionstatechange=()=>{diag('حالة الاتصال: '+pc.iceConnectionState);
-    if(pc.iceConnectionState==='connected'||pc.iceConnectionState==='completed'){
-      $('callState').textContent='متصل ✅';stopRingtone();playRemote(false);}
-    if(pc.iceConnectionState==='failed'||pc.iceConnectionState==='disconnected')
-      $('callState').textContent='الصوت ما وصل. اضغط 🔊 مكبر الصوت، وإذا ما نفع اقفل واتصل مرة ثانية أو بدّل الشبكة (واي فاي/بيانات).';};
-  pc.onconnectionstatechange=()=>diag('حالة المكالمة: '+pc.connectionState);
+  pc.oniceconnectionstatechange=()=>{const st=pc.iceConnectionState;
+    if(st==='connected'||st==='completed'){
+      iceRestartN[pid]=0;clearTimeout(iceRestartT[pid]);
+      $('callState').textContent='متصل ✅';diag('');stopRingtone();playRemote(false);}
+    else if(st==='checking'||st==='new')
+      $('callState').textContent='جارٍ الاتصال…';
+    else if(st==='disconnected'){
+      $('callState').textContent='ضعف الاتصال… أعيد المحاولة';
+      scheduleIceRestart(pid,2500);}
+    else if(st==='failed'){
+      $('callState').textContent='انقطع الاتصال… أعيد المحاولة';
+      scheduleIceRestart(pid,300);}};
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==='failed')scheduleIceRestart(pid,300);}
   return pc;}
-async function makeOffer(pid){const pc=await ensurePc(pid);
-  const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-  await sendSignal('offer',offer,pid);$('callState').textContent='جارٍ الاتصال…';}
+async function makeOffer(pid,restart){const pc=await ensurePc(pid);
+  if(offerBusy[pid])return;offerBusy[pid]=true;try{
+    capVideoBitrate(pc);
+    const offer=await pc.createOffer(restart?{iceRestart:true}:{});
+    await pc.setLocalDescription(offer);
+    await sendSignal('offer',offer,pid);
+    if($('callState').textContent.indexOf('متصل')<0)
+      $('callState').textContent='جارٍ الاتصال…';
+  }catch(e){diag('تعثر بدء الاتصال، أعيد المحاولة…');
+    scheduleIceRestart(pid,2000);
+  }finally{offerBusy[pid]=false;}}
+// إعادة اتصال تلقائية عند ضعف الشبكة بدل قطع المكالمة
+function scheduleIceRestart(pid,delay){
+  if(!call||!pcs[pid])return;
+  clearTimeout(iceRestartT[pid]);
+  iceRestartT[pid]=setTimeout(async()=>{
+    if(!call||!pcs[pid])return;
+    const st=pcs[pid].iceConnectionState;
+    if(st==='connected'||st==='completed')return;
+    iceRestartN[pid]=(iceRestartN[pid]||0)+1;
+    if(iceRestartN[pid]>4){
+      $('callState').textContent='الاتصال ضعيف. بدّل الشبكة (واي فاي/بيانات) أو اقفل واتصل مرة ثانية.';
+      diag('جرّب تقرب من الراوتر أو تطفي VPN إن كان شغالاً');return;}
+    diag('أعيد الاتصال… محاولة '+iceRestartN[pid]);
+    // من بدأ المكالمة (أو الأسبق قبولاً) يعيد العرض حتى لا تتصادم العروض
+    const accepted=(call.accepted||[]);
+    const iLead=call.from===me.id||
+      accepted.indexOf(me.id)<accepted.indexOf(pid);
+    if(iLead)await makeOffer(pid,true);
+    else if(pcs[pid].restartIce)try{pcs[pid].restartIce();}catch(e){}
+    scheduleIceRestart(pid,6000);
+  },delay);}
+function capVideoBitrate(pc){try{
+  for(const sender of pc.getSenders()){
+    if(!sender.track||sender.track.kind!=='video')continue;
+    const par=sender.getParameters();
+    if(!par.encodings||!par.encodings.length)par.encodings=[{}];
+    par.encodings[0].maxBitrate=600000; // أخف على الشبكة الضعيفة
+    par.encodings[0].maxFramerate=24;
+    sender.setParameters(par).catch(()=>{});}
+}catch(e){}}
 function showCall(name,state,incoming){
-  $('callOverlay').classList.remove('hidden');$('callTitle').textContent=name;
+  $('callOverlay').classList.remove('hidden');
+  if(call)$('callOverlay').classList.toggle('video-mode',call.kind==='video');
+  $('callTitle').textContent=name;
   $('callState').textContent=state;
   $('incomingBtns').classList.toggle('hidden',!incoming);
   $('inCallBtns').classList.toggle('hidden',incoming);}
@@ -1745,6 +1845,11 @@ async function answerCall(accept){stopRingtone();
 async function endCall(){const id=call&&call.id;cleanupCall();
   if(id)post('/api/call/end',{callId:id}).catch(()=>{});}
 function cleanupCall(){stopRingtone();call=null;pendingIce={};
+  Object.values(iceRestartT).forEach(clearTimeout);
+  iceRestartT={};iceRestartN={};offerBusy={};
+  $('callOverlay').classList.remove('video-mode');
+  $('muteBtn').textContent='🎤';$('muteBtn').classList.remove('off');
+  $('camBtn').textContent='📷';$('camBtn').classList.remove('off');
   Object.values(pcs).forEach(pc=>pc.close());pcs={};
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
   $('remoteVideo').srcObject=null;$('remoteAudio').srcObject=null;
@@ -1756,10 +1861,14 @@ function cleanupCall(){stopRingtone();call=null;pendingIce={};
   $('callOverlay').classList.add('hidden');}
 function toggleMute(){if(!localStream)return;
   const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
-  $('muteBtn').textContent=t.enabled?'🔇 كتم':'🔊 إلغاء الكتم';}
+  $('muteBtn').textContent=t.enabled?'🎤':'🔇';
+  $('muteBtn').classList.toggle('off',!t.enabled);
+  $('muteBtn').title=t.enabled?'كتم':'إلغاء الكتم';}
 function toggleCam(){if(!localStream)return;
   const t=localStream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
-  $('camBtn').textContent=t.enabled?'📷 الكاميرا':'🚫 الكاميرا مطفية';}
+  $('camBtn').textContent=t.enabled?'📷':'🚫';
+  $('camBtn').classList.toggle('off',!t.enabled);
+  $('camBtn').title=t.enabled?'الكاميرا':'الكاميرا مطفية';}
 
 applyLang();
 (async()=>{initPush();if(token){try{const d=await api('/api/me');me=d.user;

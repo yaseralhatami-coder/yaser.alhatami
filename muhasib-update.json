@@ -1,0 +1,6 @@
+{
+  "version": "1.34",
+  "versionCode": 35,
+  "downloadUrl": "",
+  "notes": "ارفع هذا الملف في مستودع GitHub الرئيسي باسم muhasib-update.json. عند كل نسخة جديدة عدّل version وversionCode وحط رابط تنزيل APK الجديد في downloadUrl، فيشوفه كل مستخدم عند فحص التحديث."
+}

@@ -1,0 +1,6 @@
+{
+  "version": "1.36",
+  "versionCode": 37,
+  "downloadUrl": "https://muse.ai/files/1567625956424775/1517207947025386/6d91u6mbdcn2xmrq83ah1bec/muhasib-alhatami-v1.36.apk",
+  "notes": "ارفع هذا الملف في مستودع GitHub الرئيسي باسم muhasib-update.json. عند كل نسخة جديدة عدّل version وversionCode وحط رابط تنزيل APK الجديد في downloadUrl، فيشوفه كل مستخدم عند فحص التحديث."
+}

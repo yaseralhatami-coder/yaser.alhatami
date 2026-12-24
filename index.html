@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>دردشة الحطامي</title>
-<link rel="manifest" href="/manifest.webmanifest?v=18">
+<link rel="manifest" href="/manifest.webmanifest?v=19">
 <meta name="theme-color" content="#000000">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v18: fullscreen call, small bottom buttons, ICE restart, typing perf -->
+<!-- alhatami-chat v19: instant delivery (long-poll), honest presence, delivered ticks, call timer, reliable pip swap, clearer call buttons -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -81,16 +81,28 @@
     grid-template-columns:repeat(auto-fit,minmax(45%,1fr));align-content:stretch}
   .tiles video{width:100%;height:100%;min-height:0;object-fit:cover;border-radius:0;background:#222}
   #callHint{position:relative;z-index:5;color:#f5eeda;font-size:12px;
-    text-shadow:0 1px 6px rgba(0,0,0,.9)}
+    text-shadow:0 1px 6px rgba(0,0,0,.9);pointer-events:none}
+  /* v19: مدة المكالمة + طبقة لمس فوق الصورة الصغيرة تضمن التبديل */
+  #callTitle,#callState,.diag{pointer-events:none}
+  #callDuration{position:relative;z-index:5;color:#fff;font-size:16px;font-weight:bold;
+    direction:ltr;background:rgba(0,0,0,.5);border:1px solid rgba(212,175,55,.6);
+    border-radius:999px;padding:3px 14px;pointer-events:none;
+    font-variant-numeric:tabular-nums}
+  #callOverlay.video-mode #callDuration{position:absolute;
+    top:calc(74px + env(safe-area-inset-top));left:50%;transform:translateX(-50%)}
+  #swapTap{position:absolute;bottom:104px;inset-inline-end:12px;z-index:7;
+    width:84px;height:118px;margin:0;padding:0;background:transparent;border:0;
+    border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
   .callbtns{position:relative;z-index:6;display:flex;gap:9px;justify-content:center;
     align-items:center;flex-wrap:nowrap;max-width:100%;padding:8px 10px;border-radius:999px;
     background:rgba(0,0,0,.45)}
-  .callbtns button{flex:0 0 auto;width:48px;height:48px;min-width:48px;margin:0;padding:0;
-    border-radius:50%;font-size:20px;line-height:1;display:flex;align-items:center;
-    justify-content:center;background:rgba(38,38,38,.92);color:#f5eeda;
-    border:1px solid rgba(212,175,55,.55)}
-  .callbtns button.danger{width:54px;height:54px;min-width:54px;background:#c0392b;color:#fff;border-color:#c0392b}
-  .callbtns button.ok{width:54px;height:54px;min-width:54px;background:#27ae60;color:#fff;border-color:#27ae60}
+  .callbtns button{flex:0 0 auto;width:52px;height:56px;min-width:52px;margin:0;padding:0;
+    border-radius:18px;font-size:10px;line-height:1.15;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:2px;background:rgba(38,38,38,.92);
+    color:#f5eeda;border:1px solid rgba(212,175,55,.55)}
+  .callbtns button svg{width:23px;height:23px;flex:0 0 auto}
+  .callbtns button.danger{width:58px;height:56px;min-width:58px;background:#c0392b;color:#fff;border-color:#c0392b}
+  .callbtns button.ok{width:58px;height:56px;min-width:58px;background:#27ae60;color:#fff;border-color:#27ae60}
   .callbtns button.off{background:#d4af37;color:#000}
   button.danger{background:#c0392b;color:#fff}button.ok{background:#27ae60;color:#fff}
   .diag{position:relative;z-index:5;color:#f5eeda;font-size:13px;min-height:18px;
@@ -405,27 +417,29 @@
 <div id="callOverlay" class="hidden">
   <h2 id="callTitle" style="color:#d4af37;margin:0"></h2>
   <div class="muted" id="callState"></div>
-  <div id="callStage" class="hidden">
-    <video id="remoteVideo" class="main-video" autoplay playsinline
-      onclick="swapCallView()" title="اضغط للتكبير أو التصغير"></video>
+  <div id="callDuration" class="hidden">00:00</div>
+  <div id="callStage" class="hidden" onclick="swapCallView()">
+    <video id="remoteVideo" class="main-video" autoplay playsinline></video>
     <div class="tiles" id="remoteTiles"></div>
-    <video id="localVideo" class="pip-video mirror" autoplay playsinline muted
-      onclick="swapCallView()" title="اضغط للتكبير أو التصغير"></video>
+    <video id="localVideo" class="pip-video mirror" autoplay playsinline muted></video>
+    <button id="swapTap" class="hidden" aria-label="تبديل الصورة الكبيرة والصغيرة"
+      title="اضغط لتبديل الصورة الكبيرة والصغيرة"
+      onclick="event.stopPropagation();swapCallView()"></button>
   </div>
   <div class="muted hidden" id="callHint">اضغط على الصورة الصغيرة تكبر، واضغط عليها مرة ثانية تصغر</div>
   <audio id="remoteAudio" autoplay></audio>
   <div class="diag" id="callDiag"></div>
   <div class="callbtns" id="incomingBtns">
-    <button class="ok" onclick="answerCall(true)" title="قبول" aria-label="قبول">📞</button>
-    <button class="danger" onclick="answerCall(false)" title="رفض" aria-label="رفض">📴</button>
+    <button class="ok" onclick="answerCall(true)" title="قبول" aria-label="قبول"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span>قبول</span></button>
+    <button class="danger" onclick="answerCall(false)" title="رفض" aria-label="رفض"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(135 12 12)"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></g></svg><span>رفض</span></button>
   </div>
   <div class="callbtns hidden" id="inCallBtns">
-    <button id="muteBtn" onclick="toggleMute()" title="كتم" aria-label="كتم">🎤</button>
-    <button onclick="playRemote(true)" title="مكبر الصوت" aria-label="مكبر الصوت">🔊</button>
-    <button class="hidden" id="camBtn" onclick="toggleCam()" title="الكاميرا" aria-label="الكاميرا">📷</button>
-    <button class="hidden" id="switchCamBtn" onclick="switchCamera()" title="الكاميرا الخلفية" aria-label="تبديل الكاميرا">🔄</button>
-    <button class="hidden" id="swapViewBtn" onclick="swapCallView()" title="تكبير صورتي" aria-label="تكبير صورتي">⛶</button>
-    <button class="danger" onclick="endCall()" title="إنهاء" aria-label="إنهاء">📴</button>
+    <button id="muteBtn" onclick="toggleMute()" title="كتم" aria-label="كتم"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg><span>كتم</span></button>
+    <button onclick="playRemote(true)" title="مكبر الصوت" aria-label="مكبر الصوت"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span>مكبر</span></button>
+    <button class="hidden" id="camBtn" onclick="toggleCam()" title="الكاميرا" aria-label="الكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg><span>كاميرا</span></button>
+    <button class="hidden" id="switchCamBtn" onclick="switchCamera()" title="الكاميرا الخلفية" aria-label="تبديل الكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span>قلبها</span></button>
+    <button class="hidden" id="swapViewBtn" onclick="swapCallView()" title="تكبير صورتي" aria-label="تكبير صورتي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><span>تبديل</span></button>
+    <button class="danger" onclick="endCall()" title="إنهاء" aria-label="إنهاء"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(135 12 12)"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></g></svg><span>إنهاء</span></button>
   </div>
 </div>
 
@@ -613,6 +627,7 @@ async function resetPassword(){
     alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
 function logout(){try{if(window.HatamiAndroid&&HatamiAndroid.unregisterFcm)HatamiAndroid.unregisterFcm();}catch(e){}
   token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
+  presenceOffline();clearInterval(presenceTimer);presenceTimer=null;
   clearInterval(timer);clearInterval(callTimer);callTimer=null;cleanupCall();
   $('tabs').classList.add('hidden');show('auth');}
 function show(id){['auth','home','chat','statusSec','shortsSec','updatesSec',
@@ -636,6 +651,35 @@ if(window.visualViewport){visualViewport.addEventListener('resize',syncChatHeigh
   visualViewport.addEventListener('scroll',syncChatHeight);}
 window.addEventListener('resize',syncChatHeight);
 window.addEventListener('orientationchange',syncChatHeight);
+/* v19: نبضة حضور + انتظار فوري — الرسالة تظهر لحظتها والتطبيق مفتوح،
+   و«متصل الآن» يطفأ فور إخفاء التطبيق بدل بقائه وهمياً. */
+let presenceTimer=null,waitVersion=0,waitRunning=false;
+function presencePing(){if(!token||document.hidden)return;
+  post('/api/presence',{online:true}).catch(()=>{});}
+function presenceOffline(){if(!token)return;
+  try{fetch('/api/presence',{method:'POST',keepalive:true,
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({online:false})});}catch(e){}}
+function startPresence(){if(presenceTimer||!token)return;
+  presencePing();presenceTimer=setInterval(presencePing,5000);startWait();}
+async function startWait(){if(waitRunning||!token)return;waitRunning=true;
+  while(token){try{
+    const d=await post('/api/wait',{since:waitVersion});
+    if(d.version)waitVersion=d.version;
+    if(d.changed&&!document.hidden){
+      pollCalls();
+      if(chat)loadMsgs();
+      else if(vis('home'))loadChats();
+    }
+  }catch(e){await new Promise(r=>setTimeout(r,3000));}}
+  waitRunning=false;}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)presenceOffline();
+  else{presencePing();startWait();
+    if(chat)loadMsgs();else if(token&&vis('home'))loadChats();pollCalls();}});
+window.addEventListener('pagehide',presenceOffline);
+window.addEventListener('online',()=>{presencePing();
+  if(chat)loadMsgs();else if(token&&vis('home'))loadChats();pollCalls();});
 function showTab(tab){
   $('tabs').classList.remove('hidden');
   const tabKey={chats:'chats',updates:'updates',status:'updates',
@@ -644,7 +688,7 @@ function showTab(tab){
     if(el)el.classList.toggle('on',t===tabKey);});
   clearInterval(timer);
   if(tab==='chats'){show('home');$('meName').textContent=me?me.name:'';refreshAdminBtn();
-    loadChats();timer=setInterval(loadChats,5000);}
+    loadChats();timer=setInterval(loadChats,3000);}
   if(tab==='status'){show('statusSec');loadStatus();timer=setInterval(loadStatus,8000);}
   if(tab==='shorts'){show('shortsSec');loadShorts();}
   if(tab==='updates'){show('updatesSec');loadUpdates();
@@ -652,7 +696,7 @@ function showTab(tab){
   if(tab==='communities'){show('communitiesSec');loadCommunities();
     timer=setInterval(loadCommunities,6000);}
   if(tab==='calls'){show('callsSec');loadCalls();}
-  startCallPoll();
+  startCallPoll();startPresence();
 }
 function toggleMenu(id){const el=$(id);const was=el.classList.contains('hidden');
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
@@ -711,7 +755,7 @@ async function loadChats(){try{
     <div class="wa-main">
       <div class="wa-name">${c.pinned?'📌 ':''}${esc(c.name)}</div>
       <div class="wa-last">${c.last
-        ?(c.last.from_me?`<span class="tick ${c.last.read?'read':''}">${c.last.read?'✓✓':'✓'}</span> `
+        ?(c.last.from_me?`<span class="tick ${c.last.read?'read':''}">${(c.last.read||c.last.delivered)?'✓✓':'✓'}</span> `
           :(c.type==='group'&&c.last.from_name?esc(c.last.from_name)+': ':''))
           +esc(c.last.body.slice(0,45))
         :(c.user?(c.user.online?'متصل الآن':'غير متصل'):'')}</div>
@@ -982,7 +1026,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=18');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=19');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1271,7 +1315,7 @@ async function openChat(key,name){
   clearInterval(timer);
   timer=setInterval(()=>{loadMsgs();
     if(Date.now()-lastKeyAt>1500) // لا طلبات ثقيلة أثناء الكتابة
-      api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},4000);}
+      api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},2500);}
 function backHome(){chat=null;showTab('chats');}
 function chatInfo(){return chatsCache.find(c=>c.key===(chat&&chat.key))||{};}
 function buildChatMenu(){
@@ -1356,7 +1400,7 @@ function renderMsg(m){
     ${reacts.length?`<div class="react">${reacts.join(' ')}</div>`:''}
     <span class="meta">${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
     ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}
-    ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${m.read?'✓✓':'✓'}</span>`:''}</span></div>`;}
+    ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${(m.read||m.delivered)?'✓✓':'✓'}</span>`:''}</span></div>`;}
 let lastMsgs=[], msgsStickBottom=true, lastMsgsSig='', loadMsgsBusy=false, loadMsgsAgain=false, lastKeyAt=0;
 async function loadMsgs(){if(!chat)return;
   if(loadMsgsBusy){loadMsgsAgain=true;return;} // لا طلبات متراكمة تعلّق الكتابة
@@ -1378,7 +1422,7 @@ async function loadMsgs(){if(!chat)return;
   const box=$('msgs');
   // بصمة خفيفة: إذا الرسائل نفسها لا نعيد بناء DOM ولا نلمس مكان الكتابة
   const sig=chat.key+'|'+q+'|'+((d.state||{}).background||'')+'|'+
-    merged.map(m=>[m.id,m.edited||0,m.kind,m.read?1:0,m.starred?1:0,
+    merged.map(m=>[m.id,m.edited||0,m.kind,m.read?1:0,m.delivered?1:0,m.starred?1:0,
       Object.keys(m.reactions||{}).length,
       m.data&&m.data.votes?Object.keys(m.data.votes).length:0].join(':')).join(',');
   if(sig===lastMsgsSig)return;
@@ -1613,6 +1657,7 @@ const ICE={iceServers:[
   iceCandidatePoolSize:4};
 let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
 let camFacing='user',callSwapped=false,switchingCam=false;
+let callStartedAt=0,callClockTimer=null;
 let pollBusy=false,iceRestartT={},iceRestartN={},offerBusy={};
 function startCallPoll(){if(callTimer||!token)return;pollCalls();
   callTimer=setInterval(pollCalls,1200);}
@@ -1687,6 +1732,7 @@ async function getMedia(kind){
   $('camBtn').classList.toggle('hidden',!vid);
   $('switchCamBtn').classList.toggle('hidden',!vid);
   $('swapViewBtn').classList.toggle('hidden',!vid||grp);
+  $('swapTap').classList.toggle('hidden',!vid||grp);
   updateCamBtns();applyCallView();}
 // الضغط على الصورة يكبّرها والضغط مرة ثانية يصغّرها: تبديل الكبيرة والصغيرة
 function applyCallView(){
@@ -1735,6 +1781,18 @@ async function switchCamera(){
     diag('ما قدرت أبدّل الكاميرا، يمكن جوالك فيه كاميرا وحدة أو المتصفح منعها');
   }finally{switchingCam=false;$('switchCamBtn').disabled=false;}}
 function diag(t){const d=$('callDiag');if(d)d.textContent=t;}
+/* v19: مؤقت مدة المكالمة من أول اتصال فعلي، يبقى ماشياً مع إعادة الاتصال */
+function fmtDuration(ms){const s=Math.max(0,Math.floor(ms/1000));
+  const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
+  const p=n=>String(n).padStart(2,'0');
+  return (h?p(h)+':':'')+p(m)+':'+p(x);}
+function startCallClock(){if(callStartedAt)return;callStartedAt=Date.now();
+  const el=$('callDuration');el.classList.remove('hidden');el.textContent='00:00';
+  clearInterval(callClockTimer);
+  callClockTimer=setInterval(()=>{el.textContent=fmtDuration(Date.now()-callStartedAt);},500);}
+function stopCallClock(){clearInterval(callClockTimer);callClockTimer=null;
+  callStartedAt=0;const el=$('callDuration');
+  el.classList.add('hidden');el.textContent='00:00';}
 async function playRemote(manual){
   const els=[$('remoteAudio'),$('remoteVideo'),
     ...document.querySelectorAll('#remoteTiles video')];
@@ -1763,7 +1821,8 @@ async function ensurePc(pid){
   pc.oniceconnectionstatechange=()=>{const st=pc.iceConnectionState;
     if(st==='connected'||st==='completed'){
       iceRestartN[pid]=0;clearTimeout(iceRestartT[pid]);
-      $('callState').textContent='متصل ✅';diag('');stopRingtone();playRemote(false);}
+      $('callState').textContent='متصل ✅';diag('');stopRingtone();playRemote(false);
+      startCallClock();}
     else if(st==='checking'||st==='new')
       $('callState').textContent='جارٍ الاتصال…';
     else if(st==='disconnected'){
@@ -1848,25 +1907,29 @@ function cleanupCall(){stopRingtone();call=null;pendingIce={};
   Object.values(iceRestartT).forEach(clearTimeout);
   iceRestartT={};iceRestartN={};offerBusy={};
   $('callOverlay').classList.remove('video-mode');
-  $('muteBtn').textContent='🎤';$('muteBtn').classList.remove('off');
-  $('camBtn').textContent='📷';$('camBtn').classList.remove('off');
+  stopCallClock();
+  $('muteBtn').querySelector('span').textContent='كتم';
+  $('muteBtn').classList.remove('off');
+  $('camBtn').querySelector('span').textContent='كاميرا';
+  $('camBtn').classList.remove('off');
   Object.values(pcs).forEach(pc=>pc.close());pcs={};
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
   $('remoteVideo').srcObject=null;$('remoteAudio').srcObject=null;
   $('localVideo').srcObject=null;$('remoteTiles').innerHTML='';
   camFacing='user';callSwapped=false;switchingCam=false;
   $('callStage').classList.add('hidden');$('callHint').classList.add('hidden');
+  $('swapTap').classList.add('hidden');
   applyCallView();updateCamBtns();
   diag('');document.title='دردشة الحطامي';
   $('callOverlay').classList.add('hidden');}
 function toggleMute(){if(!localStream)return;
   const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
-  $('muteBtn').textContent=t.enabled?'🎤':'🔇';
+  $('muteBtn').querySelector('span').textContent=t.enabled?'كتم':'مكتوم';
   $('muteBtn').classList.toggle('off',!t.enabled);
   $('muteBtn').title=t.enabled?'كتم':'إلغاء الكتم';}
 function toggleCam(){if(!localStream)return;
   const t=localStream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
-  $('camBtn').textContent=t.enabled?'📷':'🚫';
+  $('camBtn').querySelector('span').textContent=t.enabled?'كاميرا':'مطفية';
   $('camBtn').classList.toggle('off',!t.enabled);
   $('camBtn').title=t.enabled?'الكاميرا':'الكاميرا مطفية';}
 

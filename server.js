@@ -13,6 +13,7 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const MAX_BODY = 17500000; // ~17.5MB: يكفي فيديو حالة 90 ثانية بعد الضغط (حدّه 12MB)
 const STATUS_VIDEO_MAX_SECONDS = 90; // دقيقة ونصف
 const STATUS_VIDEO_MAX_DATA = 16000000; // data URL لفيديو ~12MB كحد أقصى
+const ONLINE_MS = 12000; // v19: «متصل الآن» فقط إذا نبض جواله خلال 12 ثانية
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -51,7 +52,14 @@ async function persist() {
     fs.writeFileSync(DATA_FILE, JSON.stringify(S));
   }
 }
+/* v19 توصيل فوري: كل تغيير يوقظ المنتظرين في /api/wait فوراً بدل انتظار
+   دورة الفحص (4-5 ثوانٍ)، فتصل الرسالة/المكالمة/القراءة لحظتها والتطبيق مفتوح. */
+let stateVersion = 1; const waiters = new Set();
+function bump() { stateVersion++;
+  for (const w of [...waiters]) { waiters.delete(w); clearTimeout(w.t);
+    try { w.done(); } catch (_) {} } }
 function save() { // debounced; mutations are small in a 10-user trial
+  bump();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => persist().catch(e => console.error('save', e)), 150);
 }
@@ -188,7 +196,7 @@ function publicUser(u, meId) {
     // خصوصية الصورة: صاحبها يشوفها دائماً، والباقون فقط إذا ما أطفأ «إظهار صورتي للآخرين»
     avatar: (self || !u.hide_avatar) ? (u.avatar || '') : '',
     show_avatar: !u.hide_avatar,
-    online: !hide && now() - (+u.last_seen || 0) < 20000 && !u.airplane,
+    online: !hide && now() - (+u.last_seen || 0) < ONLINE_MS && !u.airplane,
     last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId() };
 }
 function chatKeyOf(m, meId) {
@@ -234,6 +242,7 @@ function pubMsg(m, meId) {
     body: m.deleted ? '🚫 حُذفت هذه الرسالة' : m.body,
     data: m.deleted ? {} : (m.data || {}), created: m.created,
     read: (m.read_by || []).length > 0, read_by: m.read_by || [],
+    delivered: (m.delivered_by || []).length > 0 || (m.read_by || []).length > 0,
     reply_to: m.reply_to || 0, edited: !!m.edited, burn: !!m.burn,
     scheduled_at: m.scheduled_at || 0, reactions: m.reactions || {},
     starred: (m.starred || []).includes(meId) };
@@ -584,6 +593,12 @@ const server = http.createServer(async (req, res) => {
          (m.channel && S.follows.includes(meN.id))) &&
         !(S.chatState[meN.id + ':' + chatKeyOf(m, meN.id)] || {}).muted &&
         !isBlocked(meN.id, m.from));
+      // v19: فحص جوال المستلم = الرسالة وصلت جهازه (✓✓ رمادية قبل القراءة)
+      let dChanged = false;
+      for (const m of unreadMsgs)
+        if (!(m.delivered_by || []).includes(meN.id)) {
+          (m.delivered_by = m.delivered_by || []).push(meN.id); dChanged = true; }
+      if (dChanged) save();
       const last = unreadMsgs[unreadMsgs.length - 1];
       const key = last ? chatKeyOf(last, meN.id) : '';
       const title = !last ? '' : last.channel ? '📢 قناة الحطامي'
@@ -616,6 +631,30 @@ const server = http.createServer(async (req, res) => {
       airplane: !!me.airplane, hide_last_seen: !!me.hide_last_seen,
       show_avatar: !me.hide_avatar, hide_avatar: !!me.hide_avatar,
       has_pin: !!me.pin_hash, theme: me.theme || 'dark' } });
+
+    /* v19 حضور صادق: نبضة كل 5 ثوانٍ والتطبيق ظاهر، و«غير متصل» فوراً
+       عند إخفائه/إغلاقه، فلا يبقى «متصل الآن» وهو مسكّر. */
+    if (P === '/api/presence' && req.method === 'POST') {
+      if (b.online === false) { me.last_seen = now() - ONLINE_MS - 1000; bump(); }
+      else me.last_seen = now();
+      return send(res, 200, { ok: true, online: b.online !== false });
+    }
+    /* v19 انتظار طويل: يبقى الطلب مفتوحاً حتى يحدث تغيير (رسالة/مكالمة/
+       قراءة/كتابة/حضور) أو 20 ثانية، فيحدّث الجوال فوراً. */
+    if (P === '/api/wait' && req.method === 'POST') {
+      const since = +b.since || 0;
+      if (since && since < stateVersion)
+        return send(res, 200, { version: stateVersion, changed: true });
+      return await new Promise(resolve => {
+        const w = { t: null, done: () => { cleanup();
+          send(res, 200, { version: stateVersion, changed: true }); resolve(); } };
+        const cleanup = () => { waiters.delete(w); clearTimeout(w.t); };
+        w.t = setTimeout(() => { cleanup();
+          send(res, 200, { version: stateVersion, changed: false }); resolve(); }, 20000);
+        waiters.add(w);
+        req.on('close', () => { cleanup(); resolve(); });
+      });
+    }
 
     if (P === '/api/profile' && req.method === 'POST') {
       if (b.name) me.name = String(b.name).trim().slice(0, 60);
@@ -693,7 +732,7 @@ const server = http.createServer(async (req, res) => {
         .sort((x, y) => (+x.created || 0) - (+y.created || 0) || x.id - y.id)
         .map(u => ({ id: u.id, name: u.name, username: u.username || null,
           created: +u.created || 0, last_seen: +u.last_seen || 0,
-          online: now() - (+u.last_seen || 0) < 20000 && !u.airplane,
+          online: now() - (+u.last_seen || 0) < ONLINE_MS && !u.airplane,
           is_admin: u.id === adminId() }));
       return send(res, 200, { count: users.length, users });
     }
@@ -771,6 +810,17 @@ const server = http.createServer(async (req, res) => {
         users: matched.map(u => publicUser(u, me.id)) });
     }
     if (P === '/api/chats') {
+      // v19: جلب قائمة المحادثات = الرسائل وصلت هذا الجهاز
+      let dChanged = false;
+      for (const m of S.messages)
+        if (m.from !== me.id && msgVisible(m, me.id) &&
+            !(m.delivered_by || []).includes(me.id) &&
+            ((m.to === me.id && !m.group_id && !m.channel) ||
+             (m.group_id && (S.groups.find(g => g.id === m.group_id) || { members: [] })
+               .members.includes(me.id)) ||
+             (m.channel && S.follows.includes(me.id)))) {
+          (m.delivered_by = m.delivered_by || []).push(me.id); dChanged = true; }
+      if (dChanged) save();
       const state = k => S.chatState[me.id + ':' + k] || {};
       const unreadFor = key => S.messages.filter(m => inChat(m, me.id, key) &&
         m.from !== me.id && !(m.read_by || []).includes(me.id) &&
@@ -781,6 +831,7 @@ const server = http.createServer(async (req, res) => {
         return m ? { body: m.deleted ? '🚫 حُذفت رسالة' : kindLabel(m),
           created: m.created, from_me: m.from === me.id,
           read: (m.read_by || []).length > 0,
+          delivered: (m.delivered_by || []).length > 0 || (m.read_by || []).length > 0,
           from_name: (userById(m.from) || {}).name || '' } : null;
       };
       const chats = [];
@@ -845,6 +896,9 @@ const server = http.createServer(async (req, res) => {
       // mark read + burn seen (client keeps a local copy until it leaves)
       let changed = false;
       for (const m of ms) {
+        if (m.from !== me.id && !(m.delivered_by || []).includes(me.id)) {
+          (m.delivered_by = m.delivered_by || []).push(me.id); changed = true;
+        }
         if (m.from !== me.id && !(m.read_by || []).includes(me.id)) {
           (m.read_by = m.read_by || []).push(me.id); changed = true;
         }
@@ -873,7 +927,7 @@ const server = http.createServer(async (req, res) => {
         'sticker','poll'].includes(b.kind) ? b.kind : 'text';
       const m = { id: nextId(), from: fromId, to: 0, group_id: 0, channel: 0,
         kind, body: String(b.body || '').slice(0, 4000), data: b.data || {},
-        created: now(), read_by: [], reply_to: +b.reply_to || 0, edited: 0,
+        created: now(), read_by: [], delivered_by: [], reply_to: +b.reply_to || 0, edited: 0,
         deleted: 0, burn: b.burn ? 1 : 0, burn_seen_by: [],
         scheduled_at: +b.scheduled_at || 0, reactions: {}, starred: [],
         disappear_at: 0 };
@@ -998,6 +1052,7 @@ const server = http.createServer(async (req, res) => {
       const key = String(b.key || (b.to ? 'u' + b.to : ''));
       S.typing = S.typing.filter(t => !(t.from === me.id && t.key === key));
       S.typing.push({ from: me.id, key, until: now() + 7000 });
+      bump();
       return send(res, 200, { ok: true });
     }
 
@@ -1226,7 +1281,7 @@ const server = http.createServer(async (req, res) => {
         const call = { id: crypto.randomBytes(8).toString('hex'), from: me.id,
           fromName: me.name, participants, kind, status: 'ringing',
           group_id: +b.group_id || 0, created: t, accepted: [me.id], rejected: [] };
-        calls.set(call.id, call);
+        calls.set(call.id, call); bump();
         pushNotify(participants.filter(id => id !== me.id),
           '📞 مكالمة واردة من ' + me.name,
           kind === 'video' ? 'مكالمة فيديو — افتح التطبيق ورد' : 'مكالمة صوتية — افتح التطبيق ورد',
@@ -1242,6 +1297,7 @@ const server = http.createServer(async (req, res) => {
         else if (!c.rejected.includes(me.id)) c.rejected.push(me.id);
         if (c.accepted.length > 1) c.status = 'accepted';
         if (!c.group_id && !b.accept) c.status = 'rejected';
+        bump();
         return send(res, 200, { call: c });
       }
       if (P === '/api/call/end' && req.method === 'POST') {
@@ -1250,6 +1306,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 404, { error: 'المكالمة غير موجودة' });
         c.accepted = c.accepted.filter(id => id !== me.id);
         if (c.from === me.id || c.accepted.length === 0) c.status = 'ended';
+        bump();
         return send(res, 200, { call: c });
       }
       if (P === '/api/call/signal' && req.method === 'POST') {
@@ -1263,7 +1320,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 400, { error: 'إشارة غير صحيحة' });
         const sig = { seq: ++signalSeq, callId: c.id, from: me.id, to,
           type: b.type, data: b.data, created: t };
-        signals.push(sig);
+        signals.push(sig); bump();
         return send(res, 200, { ok: true, seq: sig.seq });
       }
       if (P === '/api/call/poll' && req.method === 'GET') {
@@ -1289,7 +1346,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=16', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=19', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

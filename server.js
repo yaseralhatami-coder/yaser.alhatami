@@ -1329,7 +1329,7 @@ const server = http.createServer(async (req, res) => {
         const to = +b.to || c.participants.find(id => id !== me.id);
         if (!c.participants.includes(to))
           return send(res, 400, { error: 'المستقبل غير موجود في المكالمة' });
-        if (!['offer', 'answer', 'ice'].includes(b.type) || b.data == null)
+        if (!['offer', 'answer', 'ice', 'video-retry'].includes(b.type) || b.data == null)
           return send(res, 400, { error: 'إشارة غير صحيحة' });
         const sig = { seq: ++signalSeq, callId: c.id, from: me.id, to,
           type: b.type, data: b.data, created: t };

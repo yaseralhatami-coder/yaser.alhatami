@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v20: camera fix (fallback + stop-old-before-flip), contacts refresh button, optimistic send + keyboard stays, peer details on name tap, fresh avatars everywhere -->
+<!-- alhatami-chat v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -419,7 +419,7 @@
   <div class="muted" id="callState"></div>
   <div id="callDuration" class="hidden">00:00</div>
   <div id="callStage" class="hidden" onclick="swapCallView()">
-    <video id="remoteVideo" class="main-video" autoplay playsinline></video>
+    <video id="remoteVideo" class="main-video" autoplay playsinline muted></video>
     <div class="tiles" id="remoteTiles"></div>
     <video id="localVideo" class="pip-video mirror" autoplay playsinline muted></video>
     <button id="swapTap" class="hidden" aria-label="تبديل الصورة الكبيرة والصغيرة"
@@ -1051,7 +1051,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=20');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=21');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1743,6 +1743,60 @@ let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={}
 let camFacing='user',callSwapped=false,switchingCam=false;
 let callStartedAt=0,callClockTimer=null;
 let pollBusy=false,iceRestartT={},iceRestartN={},offerBusy={};
+/* v21: سواد الصورة — عنصر الفيديو لازم يكون مكتوماً دائماً (الصوت يمشي
+   من remoteAudio وحده) وإلا منع WebView التشغيل التلقائي وبقيت الصورة
+   سوداء رغم وصول المسار. ومراقب سواد يشخّص ويطلب إعادة إرسال الفيديو */
+let remoteVideoTracks={},videoWatchTimer=null,videoRetryN={},videoBlackSince=0;
+function playVideoEl(el){if(!el)return;el.muted=true;el.autoplay=true;
+  el.playsInline=true;el.setAttribute('playsinline','');el.setAttribute('muted','');
+  const go=()=>{const pr=el.play&&el.play();if(pr&&pr.catch)pr.catch(()=>{});};
+  go();el.onloadedmetadata=go;el.oncanplay=go;}
+function attachLocalVideo(){const el=$('localVideo');if(!el)return;
+  const t=localStream&&localStream.getVideoTracks()[0];
+  el.srcObject=t?new MediaStream([t]):null;playVideoEl(el);
+  if(t){t.onmute=()=>diag('كاميرتك متوقفة لحظة…');
+    t.onunmute=()=>{playVideoEl(el);diag('');};
+    t.onended=()=>diag('الكاميرا وقفت، اضغط زر الكاميرا مرة ثانية');}}
+function isCallLeader(pid){const acc=(call&&call.accepted)||[];
+  return !call||call.from===me.id||acc.indexOf(me.id)<acc.indexOf(pid);}
+function startVideoWatch(){stopVideoWatch();videoBlackSince=0;
+  videoWatchTimer=setInterval(checkVideoBlack,3000);}
+function stopVideoWatch(){clearInterval(videoWatchTimer);videoWatchTimer=null;}
+function checkVideoBlack(){
+  if(!call||call.kind!=='video'||call.group_id)return;
+  const r=$('remoteVideo'),l=$('localVideo');
+  const remoteOk=r&&r.videoWidth>0&&r.readyState>=2&&!r.paused;
+  const localT=localStream&&localStream.getVideoTracks()[0];
+  const localOk=!localT||(l&&l.videoWidth>0&&!l.paused);
+  if(!localOk&&localT&&localT.readyState==='live'&&localT.enabled)playVideoEl(l);
+  if(remoteOk){if(videoBlackSince)diag('');videoBlackSince=0;return;}
+  const pid=Object.keys(pcs)[0];if(!pid)return;
+  const pc=pcs[pid];
+  if(!pc||!['connected','completed'].includes(pc.iceConnectionState))return;
+  if(!videoBlackSince){videoBlackSince=Date.now();return;}
+  if(Date.now()-videoBlackSince<6000)return;
+  videoBlackSince=Date.now();
+  const t=remoteVideoTracks[pid];
+  if(r&&r.paused&&t&&!t.muted){playVideoEl(r);
+    diag('الصورة وصلت بس التشغيل واقف، اضغط على الشاشة');return;}
+  diag(!t?'ما وصل فيديو الطرف الثاني بعد، أطلب إعادة إرساله…'
+    :t.muted?'صورة الطرف الثاني متوقفة، الاتصال ضعيف أو كاميرته مطفية…'
+    :'الصورة سوداء، أعيد طلب الفيديو…');
+  videoRetryN[pid]=(videoRetryN[pid]||0)+1;
+  if(videoRetryN[pid]>3)return;
+  sendSignal('video-retry',{},+pid).catch(()=>{});
+  if(isCallLeader(+pid))makeOffer(+pid,false);}
+async function resendMyVideo(pid){
+  if(!call||!pcs[pid])return;
+  let t=localStream&&localStream.getVideoTracks()[0];
+  if(!t){try{t=await acquireCamera(camFacing);localStream.addTrack(t);
+    attachLocalVideo();}catch(e){diag(mediaErrText(e,'الكاميرا'));return;}}
+  const pc=pcs[pid];
+  const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video')||
+    pc.getSenders().find(x=>!x.track);
+  if(sender){await sender.replaceTrack(t).catch(()=>{});}
+  else pc.addTrack(t,localStream);
+  if(isCallLeader(pid))makeOffer(pid,false);}
 function startCallPoll(){if(callTimer||!token)return;pollCalls();
   callTimer=setInterval(pollCalls,1200);}
 async function pollCalls(){if(!token||pollBusy)return;pollBusy=true;try{
@@ -1777,8 +1831,12 @@ async function onCallState(c){
 async function onSignal(s){
   if(!call||s.callId!==call.id)return;
   const pid=s.from;
-  if(s.type==='offer'){await ensurePc(pid);
+  if(s.type==='video-retry'){await resendMyVideo(pid);return;}
+  if(s.type==='offer'){
+    if(!localStream){try{await getMedia(call.kind);}catch(e){}}
+    await ensurePc(pid);
     if(pcs[pid].signalingState==='have-local-offer'){
+      if(isCallLeader(pid))return; // تصادم عروض: القائد يكمل عرضه
       try{await pcs[pid].setLocalDescription({type:'rollback'});}catch(e){}}
     await pcs[pid].setRemoteDescription(s.data);
     for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
@@ -1789,6 +1847,7 @@ async function onSignal(s){
     if($('callState').textContent.indexOf('متصل')<0)
       $('callState').textContent='جارٍ الاتصال…';}
   else if(s.type==='answer'&&pcs[pid]){
+    if(pcs[pid].signalingState!=='have-local-offer')return; // رد مكرر/متأخر
     await pcs[pid].setRemoteDescription(s.data);
     for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
     pendingIce[pid]=[];
@@ -1836,8 +1895,7 @@ async function getMedia(kind){
   if(!localStream.getTracks().length)
     throw new Error(mediaErrText(camErr||audErr,kind==='video'?'الكاميرا والميكروفون':'الميكروفون'));
   $('callOverlay').classList.toggle('video-mode',kind==='video');
-  $('localVideo').srcObject=localStream;
-  $('localVideo').play().catch(()=>{});
+  attachLocalVideo();
   if(camErr)setTimeout(()=>diag(mediaErrText(camErr,'الكاميرا')+
     ' المكالمة شغالة صوتاً الآن.'),300);
   else if(audErr)setTimeout(()=>diag(mediaErrText(audErr,'الميكروفون')),300);
@@ -1907,8 +1965,7 @@ async function switchCamera(){
           tr.receiver&&tr.receiver.track&&tr.receiver.track.kind==='video')||{}).sender):null);
       if(sender)await sender.replaceTrack(track).catch(()=>{});
       else pc.addTrack(track,localStream);}
-    $('localVideo').srcObject=null;$('localVideo').srcObject=localStream;
-    $('localVideo').play().catch(()=>{});
+    attachLocalVideo();
     updateCamBtns();applyCallView();
     diag(camFacing==='user'?'الكاميرا الأمامية شغالة 📷':'الكاميرا الخلفية شغالة 📷');
   }
@@ -1927,35 +1984,44 @@ function stopCallClock(){clearInterval(callClockTimer);callClockTimer=null;
   callStartedAt=0;const el=$('callDuration');
   el.classList.add('hidden');el.textContent='00:00';}
 async function playRemote(manual){
-  const els=[$('remoteAudio'),$('remoteVideo'),
-    ...document.querySelectorAll('#remoteTiles video')];
-  for(const el of els){el.muted=false;el.volume=1;
-    try{await el.play();}catch(e){if(manual)diag('المتصفح منع الصوت، اضغط مكبر الصوت مرة ثانية');}}
+  // v21: الفيديو مكتوم دائماً حتى يشتغل تلقائياً، والصوت من remoteAudio
+  playVideoEl($('remoteVideo'));playVideoEl($('localVideo'));
+  document.querySelectorAll('#remoteTiles video').forEach(playVideoEl);
+  const a=$('remoteAudio');a.muted=false;a.volume=1;
+  try{await a.play();}catch(e){
+    if(manual)diag('المتصفح منع الصوت، اضغط مكبر الصوت مرة ثانية');}
   if(manual)diag('الصوت على أعلى مستوى 🔊');}
 async function ensurePc(pid){
   if(pcs[pid])return pcs[pid];
   const pc=new RTCPeerConnection(ICE);pcs[pid]=pc;
   localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
   pc.ontrack=e=>{
-    const stream=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);
-    if(call.group_id){
-      let v=document.getElementById('tile-'+pid);
-      if(!v){v=document.createElement('video');
-        v.id='tile-'+pid;v.autoplay=true;v.playsInline=true;
-        $('remoteTiles').appendChild(v);}
-      if(e.track.kind==='video'||!v.srcObject)v.srcObject=stream;
-      if(e.track.kind==='audio')$('remoteAudio').srcObject=stream;
-    }else if(e.track.kind==='audio')$('remoteAudio').srcObject=stream;
-    else $('remoteVideo').srcObject=stream;
-    playRemote(false);
+    const only=new MediaStream([e.track]); // فيديو وحده/صوت وحده بلا خلط
+    if(e.track.kind==='audio'){$('remoteAudio').srcObject=only;}
+    else{
+      remoteVideoTracks[pid]=e.track;videoRetryN[pid]=0;videoBlackSince=0;
+      e.track.onunmute=()=>{playRemote(false);diag('');};
+      e.track.onmute=()=>diag('صورة الطرف الثاني متوقفة لحظة، الاتصال ضعيف…');
+      e.track.onended=()=>diag('فيديو الطرف الثاني وقف');
+      if(call.group_id){
+        let v=document.getElementById('tile-'+pid);
+        if(!v){v=document.createElement('video');v.id='tile-'+pid;
+          $('remoteTiles').appendChild(v);}
+        v.srcObject=only;playVideoEl(v);
+      }else{$('remoteVideo').srcObject=only;playVideoEl($('remoteVideo'));}}
+    playRemote(false);startVideoWatch();
     diag('وصل '+(e.track.kind==='audio'?'صوت':'فيديو')+' الطرف الثاني');};
+  pc.onnegotiationneeded=()=>{if(call&&isCallLeader(pid)&&
+    pc.signalingState==='stable'&&call.accepted&&call.accepted.length>1)
+    setTimeout(()=>{if(pcs[pid]===pc&&pc.signalingState==='stable')
+      makeOffer(pid,false);},300);};
   pc.onicecandidate=e=>{if(e.candidate)
     sendSignal('ice',e.candidate.toJSON(),pid).catch(()=>{});};
   pc.oniceconnectionstatechange=()=>{const st=pc.iceConnectionState;
     if(st==='connected'||st==='completed'){
       iceRestartN[pid]=0;clearTimeout(iceRestartT[pid]);
-      $('callState').textContent='متصل ✅';diag('');stopRingtone();playRemote(false);
-      startCallClock();}
+      $('callState').textContent='متصل ✅';stopRingtone();playRemote(false);
+      attachLocalVideo();startVideoWatch();startCallClock();}
     else if(st==='checking'||st==='new')
       $('callState').textContent='جارٍ الاتصال…';
     else if(st==='disconnected'){
@@ -2037,6 +2103,7 @@ async function endCall(){const id=call&&call.id;cleanupCall();
 function cleanupCall(){stopRingtone();call=null;pendingIce={};
   Object.values(iceRestartT).forEach(clearTimeout);
   iceRestartT={};iceRestartN={};offerBusy={};
+  remoteVideoTracks={};videoRetryN={};videoBlackSince=0;stopVideoWatch();
   $('callOverlay').classList.remove('video-mode');
   stopCallClock();
   $('muteBtn').querySelector('span').textContent='كتم';
@@ -2066,8 +2133,7 @@ async function toggleCam(){if(!localStream)return;
         const sender=pc.getSenders().find(x=>!x.track);
         if(sender)await sender.replaceTrack(t).catch(()=>{});
         else{pc.addTrack(t,localStream);makeOffer(+pid,true);}}
-      $('localVideo').srcObject=null;$('localVideo').srcObject=localStream;
-      $('localVideo').play().catch(()=>{});
+      attachLocalVideo();
       diag('الكاميرا اشتغلت 📷');
     }catch(e){diag(mediaErrText(e,'الكاميرا'));return;}}
   else t.enabled=!t.enabled;

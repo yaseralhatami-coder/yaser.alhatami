@@ -281,6 +281,20 @@
   #chat .chatbar .who,#chat .chatbar .avatar{pointer-events:auto}
   #chat .chatbar .who *,#chat .chatbar .avatar *{pointer-events:none}
   #chat .chatbar button,#chat .chatbar .menu{cursor:pointer}
+  /* v27: كل صورة شخصية دائرة كاملة في كل مكان (إعدادات/قائمة/محادثة/
+     سجل أسماء/مكالمات/حالة) — سبب البيضاوية كان flex-basis قديماً
+     (52px) يضغط عرض معاينة الإعدادات (96px) مع بقاء ارتفاعها */
+  .avatar{aspect-ratio:1/1;flex:0 0 auto;border-radius:50%}
+  .avatar img{width:100%;height:100%;aspect-ratio:1/1;object-fit:cover;
+    border-radius:50%;display:block}
+  .set-avatar .avatar{width:96px;height:96px;min-width:96px;max-width:96px;
+    min-height:96px;max-height:96px;flex:0 0 96px;aspect-ratio:1/1}
+  .chatbar .avatar{flex:0 0 40px;aspect-ratio:1/1}
+  .status-ring{aspect-ratio:1/1;flex:0 0 56px;border-radius:50%}
+  /* بقاء حركة v26 رغم قاعدة إيقاف الحركات العامة */
+  .avatar.avfx-shine::after{animation:avfxShine 3.2s ease-in-out infinite!important}
+  .avatar.avfx-ring::before{animation:avfxSpin 9s linear infinite!important}
+  .chatbar .avatar.avfx-shine::after{inset:0}
 </style>
 </head>
 <body>
@@ -1112,7 +1126,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=26');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=27');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);

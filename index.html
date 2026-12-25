@@ -247,7 +247,14 @@
   .chatbar .avatar::after{content:"";position:absolute;inset:-6px}
   .chatbar .avatar{position:relative}
   #chat #peerPanel{flex:0 1 auto;min-height:0;max-height:52vh;max-height:52dvh;
-    overflow-y:auto;margin:0 0 8px;z-index:3}
+    overflow-y:auto;margin:0 0 8px;z-index:3;position:relative}
+  /* v23: الشريط العلوي كله قابل للضغط بمعالج واحد على الحاوية.
+     لا طبقة فوقه، وأبناؤه (الاسم/آخر ظهور/الصورة) لا يبتلعون اللمس */
+  #chat .chatbar{pointer-events:auto;touch-action:manipulation;cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  #chat .chatbar .who,#chat .chatbar .avatar{pointer-events:auto}
+  #chat .chatbar .who *,#chat .chatbar .avatar *{pointer-events:none}
+  #chat .chatbar button,#chat .chatbar .menu{cursor:pointer}
 </style>
 </head>
 <body>
@@ -384,10 +391,10 @@
   </section>
 
   <section id="chat" class="hidden">
-    <div class="chatbar">
+    <div class="chatbar" id="chatBar" role="button" aria-label="تفاصيل الطرف الثاني">
       <button class="ghost" onclick="backHome()">→</button>
-      <div class="avatar" id="chatAvatar" onclick="showPeerInfo()" style="cursor:pointer">✦</div>
-      <div class="who" onclick="showPeerInfo()" style="cursor:pointer"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
+      <div class="avatar" id="chatAvatar">✦</div>
+      <div class="who"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
       <span id="callBtns">
         <button class="iconbtn" onclick="startCall('video')" aria-label="مكالمة فيديو">🎥</button>
         <button class="iconbtn" onclick="startCall('audio')" aria-label="مكالمة صوتية">📞</button>
@@ -1060,7 +1067,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=22');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=23');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1344,8 +1351,8 @@ async function openChat(key,name){
   const ci=chatsCache.find(c=>c.key===key)||{};
   $('peerPanel').classList.add('hidden');
   $('chatAvatar').outerHTML=avatarHtml(ci.user?ci.user.avatar:ci.avatar,name,
-    ci.user&&ci.user.online).replace('class="avatar"','class="avatar" id="chatAvatar" onclick="showPeerInfo()" style="cursor:pointer" data-av="'+esc((ci.user?ci.user.avatar:ci.avatar)||'')+'"');
-  buildChatMenu();
+    ci.user&&ci.user.online).replace('class="avatar"','class="avatar" id="chatAvatar" data-av="'+esc((ci.user?ci.user.avatar:ci.avatar)||'')+'"');
+  buildChatMenu();bindChatBarPeer();
   await loadMsgs();
   clearInterval(timer);
   timer=setInterval(()=>{loadMsgs();
@@ -1374,16 +1381,35 @@ function peerCard(u,note){
     <button class="ghost" onclick="closePeerPanel()">إغلاق</button>`;}
 async function showPeerInfo(){
   if(!chat)return;
+  try{
   if(chat.key==='self'){peerPanel('<h3>💾 مراسلة نفسي</h3><p class="muted">محادثتك مع نفسك للمحفوظة.</p><button class="ghost" onclick="closePeerPanel()">إغلاق</button>');return;}
   if(chat.key==='channel'){peerPanel('<h3>📢 قناة الحطامي</h3><p class="muted">قناة صاحب التطبيق، هو ينشر والباقون يتابعون.</p><button class="ghost" onclick="closePeerPanel()">إغلاق</button>');return;}
   if(chat.key.startsWith('g')){groupMembers();return;}
   const ci=chatInfo(),known={...(chat.peer||{}),...(ci.user||{})};
   if(!known.name)known.name=chat.name;
+  // v23: البطاقة تطلع فوراً بالمعروف دون انتظار الخادم
   peerPanel(peerCard(known,'جارٍ جلب الرقم وتاريخ التسجيل…'));
   try{const d=await api('/api/peer-info?key='+encodeURIComponent(chat.key));
     if(chat)peerPanel(peerCard(d.user,''));
   }catch(e){if(chat)peerPanel(peerCard(known,
     'ما قدرت أجيب الرقم الآن ('+(e.message||'تعذر الاتصال')+')، جرّب الضغط على الاسم مرة ثانية.'));}}
+  catch(e){ // أي خطأ قبل الرسم لا يبتلع الضغطة بصمت
+    try{peerPanel('<h3>'+esc(chat.name||'تفاصيل')+'</h3><p class="muted">ما قدرت أفتح التفاصيل الآن، جرّب الضغط مرة ثانية.</p><button class="ghost" onclick="closePeerPanel()">إغلاق</button>');}catch(_){}}}
+/* v23: معالج واحد على حاوية الشريط العلوي كله (الاسم وآخر ظهور
+   والصورة وأي فراغ فيه)، يستثني أزرار الرجوع والاتصال والقائمة.
+   pointerup + click مع منع التكرار، لأن بعض WebView لا يطلق click
+   على div، والمعالج على الحاوية لا يضيع عند استبدال الصورة */
+let lastPeerTapAt=0;
+function bindChatBarPeer(){
+  const bar=$('chatBar');if(!bar||bar.dataset.peerBound)return;
+  bar.dataset.peerBound='1';
+  const onTap=e=>{
+    if(e.target.closest('button,#chatMenu,a,input,textarea,select'))return;
+    const now=Date.now();if(now-lastPeerTapAt<800)return;lastPeerTapAt=now;
+    showPeerInfo();};
+  bar.addEventListener('pointerup',onTap);
+  bar.addEventListener('click',onTap);}
+bindChatBarPeer();
 function chatInfo(){return chatsCache.find(c=>c.key===(chat&&chat.key))||{};}
 function buildChatMenu(){
   const c=chatInfo();
@@ -1479,7 +1505,7 @@ async function loadMsgs(){if(!chat)return;
     const av=$('chatAvatar');
     if(av&&av.dataset.av!==(d.with.avatar||'')){av.dataset.av=d.with.avatar||'';
       av.outerHTML=avatarHtml(d.with.avatar,d.with.name,d.with.online)
-        .replace('class="avatar"','class="avatar" id="chatAvatar" onclick="showPeerInfo()" style="cursor:pointer" data-av="'+esc(d.with.avatar||'')+'"');}
+        .replace('class="avatar"','class="avatar" id="chatAvatar" data-av="'+esc(d.with.avatar||'')+'"');}
     if(d.with.name)$('chatName').textContent=d.with.name;}
   $('chatStatus').textContent=d.typing?'يكتب الآن…':
     d.with?(d.with.online?'متصل الآن':(d.with.last_seen?'آخر ظهور '+timeStr(d.with.last_seen):'غير متصل')):

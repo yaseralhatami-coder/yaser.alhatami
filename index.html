@@ -122,6 +122,9 @@
     display:flex;align-items:center;justify-content:center;font-size:24px;
     flex:0 0 52px;position:relative;overflow:hidden}
   .avatar img{width:100%;height:100%;object-fit:cover;display:block;animation:none!important;transform:none!important}
+  /* v25: معاينة الصورة الشخصية في الإعدادات مكان الدائرة */
+  .set-avatar{display:flex;justify-content:center;margin:10px 0}
+  .set-avatar .avatar{width:96px;height:96px;font-size:44px;border:3px solid #d4af37;overflow:hidden}
   .avatar .pres{position:absolute;bottom:2px;inset-inline-start:2px;width:13px;height:13px;
     border-radius:50%;background:#35d05a;border:2px solid #111}
   .wa-main{flex:1;min-width:0}
@@ -976,12 +979,7 @@ async function openSettings(){
   s.innerHTML=`<h3>⚙️ الإعدادات</h3>
     <p class="muted">حسابي: ${esc(u.name)}${u.username?' (@'+esc(u.username)+')':''}
       ${u.phone?' | '+esc(u.phone):''}${u.email?' | '+esc(u.email):''}</p>
-    <div class="auth-row"><label for="langSelect2">🌐 لغة الواجهة</label>
-      <select id="langSelect2" onchange="setLang(this.value)">
-        <option value="ar" ${lang==='ar'?'selected':''}>🇸🇦 العربية</option>
-        <option value="en" ${lang==='en'?'selected':''}>🇬🇧 English</option>
-      </select></div>
-    <div style="font-size:44px;text-align:center">${u.avatar&&u.avatar.length<10?esc(u.avatar):'✦'}</div>
+    <div class="set-avatar" id="setAvatarPreview">${avatarHtml(u.avatar,u.name,false)}</div>
     <div class="row"><button class="small ghost" onclick="setAvatar('✦ الحطامي')">✦ شعار الحطامي</button>
     <button class="small ghost" onclick="pickFile('avatar')">🖼️ صورة من المعرض</button></div>
     <div class="stickers">${['🦁','🌙','⭐','🌴','☕','🦅','🌹','⚔️'].map(e=>
@@ -1004,6 +1002,11 @@ async function openSettings(){
     <button class="ghost" onclick="changePassword()">🔑 تغيير كلمة المرور بكود</button>
     <button class="ghost" onclick="setPin(${u.has_pin})">${u.has_pin?'🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 تفعيل التحقق بخطوتين'}</button>
     <button class="ghost" onclick="toggleTheme()">${u.theme==='light'?'🌙 وضع الليل':'☀️ وضع النهار'}</button>
+    <div class="auth-row"><label for="langSelect2">🌐 لغة الواجهة</label>
+      <select id="langSelect2" onchange="setLang(this.value)">
+        <option value="ar" ${lang==='ar'?'selected':''}>🇸🇦 العربية</option>
+        <option value="en" ${lang==='en'?'selected':''}>🇬🇧 English</option>
+      </select></div>
     <button class="ghost" onclick="toggleHideSeen(${u.hide_last_seen})">${u.hide_last_seen?'👁️ إظهار آخر ظهور':'🙈 إخفاء آخر ظهور'}</button>
     <button class="ghost" onclick="toggleShowAvatar(${u.show_avatar!==false})">${u.show_avatar===false?'🖼️ إظهار صورتي للآخرين: مطفي — اضغط للتشغيل':'🖼️ إظهار صورتي للآخرين: شغال — اضغط للإطفاء'}</button>
     <p class="muted">إذا أطفأت إظهار صورتك، صورتك ما تطلع عند الباقين، وصورهم تطلع عندك عادي.</p>
@@ -1018,7 +1021,11 @@ async function saveProfile(){
     username:$('setUsername').value,phone:$('setPhone').value,email:$('setEmail').value});
     me={...me,...d.user};$('meName').textContent=me.name;alert('تم الحفظ ✅');openSettings();
   }catch(e){alert(e.message);}}
-async function setAvatar(a){const d=await post('/api/profile',{avatar:a});me=d.user;loadChats();openSettings();}
+function showSetAvatar(a){const el=$('setAvatarPreview');if(el)el.innerHTML=avatarHtml(a,me&&me.name,false);}
+async function setAvatar(a){showSetAvatar(a); /* تظهر فوراً قبل الحفظ */
+  try{const d=await post('/api/profile',{avatar:a});me={...me,...d.user};
+    showSetAvatar(me.avatar);loadChats();}
+  catch(e){alert(e.message);}}
 async function toggleTheme(){
   const light=!document.body.classList.contains('light');
   document.body.classList.toggle('light',light);
@@ -1073,7 +1080,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=24');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=25');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1329,7 +1336,7 @@ async function compressImage(file,max=900){
 $('fileInput').addEventListener('change',async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
   try{
-    if(filePurpose==='avatar'){const d=await post('/api/profile',{avatar:await compressImage(file,300)});me=d.user;loadChats();openSettings();}
+    if(filePurpose==='avatar'){const av=await compressImage(file,300);showSetAvatar(av);const d=await post('/api/profile',{avatar:av});me={...me,...d.user};showSetAvatar(me.avatar);loadChats();}
     else if(filePurpose==='statusImage')postStatus('image',{url:await compressImage(file)});
     else if(filePurpose==='statusVideo'){
       const prepared=await prepareStatusVideo(file);

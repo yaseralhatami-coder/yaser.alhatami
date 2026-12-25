@@ -240,6 +240,14 @@
   body.light #msgs::before{opacity:.13;filter:brightness(.82) saturate(1.25)}
   #msgs>*{position:relative;z-index:1}
   #chat .chatbar,#chat .composer{z-index:2}
+  /* v22: منطقة ضغط كبيرة على الصورة/الاسم/آخر ظهور + بطاقة تفاصيل داخل المحادثة */
+  .chatbar .who{cursor:pointer;padding:8px 6px;margin:-4px 0;min-height:48px;
+    display:flex;flex-direction:column;justify-content:center;-webkit-tap-highlight-color:transparent}
+  .chatbar .avatar{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .chatbar .avatar::after{content:"";position:absolute;inset:-6px}
+  .chatbar .avatar{position:relative}
+  #chat #peerPanel{flex:0 1 auto;min-height:0;max-height:52vh;max-height:52dvh;
+    overflow-y:auto;margin:0 0 8px;z-index:3}
 </style>
 </head>
 <body>
@@ -387,6 +395,7 @@
       <button class="iconbtn" onclick="toggleMenu('chatMenu')" aria-label="القائمة">⋮</button>
       <div id="chatMenu" class="menu hidden"></div>
     </div>
+    <div id="peerPanel" class="card hidden"></div>
     <input id="chatSearch" class="hidden" placeholder="ابحث داخل المحادثة" oninput="chatSearchInput()">
     <div id="replyBar" class="card hidden"></div>
     <div id="msgs" class="bg1"></div>
@@ -717,7 +726,7 @@ function hatamiBack(){
   document.querySelectorAll('.menu').forEach(m=>{
     if(!m.classList.contains('hidden')){m.classList.add('hidden');closedMenu=true;}});
   if(closedMenu)return true;
-  for(const id of ['picker','msgActions','replyBar']){
+  for(const id of ['peerPanel','picker','msgActions','replyBar']){
     if(vis(id)){$(id).classList.add('hidden');if(id==='replyBar')replyTo=0;return true;}}
   if(vis('chatSearch')){$('chatSearch').classList.add('hidden');return true;}
   if(vis('settings')){$('settings').classList.add('hidden');
@@ -1051,7 +1060,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=21');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=22');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1333,33 +1342,48 @@ async function openChat(key,name){
   $('chatName').textContent=name;
   $('callBtns').classList.toggle('hidden',key==='channel'||key==='self');
   const ci=chatsCache.find(c=>c.key===key)||{};
+  $('peerPanel').classList.add('hidden');
   $('chatAvatar').outerHTML=avatarHtml(ci.user?ci.user.avatar:ci.avatar,name,
-    ci.user&&ci.user.online).replace('class="avatar"','class="avatar" id="chatAvatar"');
+    ci.user&&ci.user.online).replace('class="avatar"','class="avatar" id="chatAvatar" onclick="showPeerInfo()" style="cursor:pointer" data-av="'+esc((ci.user?ci.user.avatar:ci.avatar)||'')+'"');
   buildChatMenu();
   await loadMsgs();
   clearInterval(timer);
   timer=setInterval(()=>{loadMsgs();
     if(Date.now()-lastKeyAt>1500) // لا طلبات ثقيلة أثناء الكتابة
       api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},2500);}
-function backHome(){chat=null;showTab('chats');}
-/* v20: الضغط على الاسم/الصورة داخل المحادثة يطلع تفاصيل التسجيل
-   (الرقم واسم المستخدم) لصاحب المحادثة فقط — الخادم يتحقق أنه يعرفه */
+function backHome(){chat=null;$('peerPanel').classList.add('hidden');showTab('chats');}
+/* v22: الضغط على الاسم/الصورة/آخر ظهور داخل المحادثة يطلع تفاصيل التسجيل دائماً. سبب العطل قبل: البطاقة كانت تُرسم في #panel داخل
+   قسم القائمة (#home) المخفي أثناء المحادثة فلا تظهر أبداً، وضغط
+   الصورة كان يضيع عند استبدالها في openChat. الآن البطاقة داخل
+   المحادثة نفسها (#peerPanel)، وتطلع فوراً بالمعروف (الاسم واسم
+   المستخدم والصورة) ثم يُجلب الرقم وتاريخ التسجيل من /api/peer-info
+   لصاحب المحادثة فقط، ولو فشل الجلب تبقى البطاقة مع تنبيه */
+function peerPanel(html){const p=$('peerPanel');p.innerHTML=html;
+  p.classList.remove('hidden');p.scrollTop=0;}
+function closePeerPanel(){$('peerPanel').classList.add('hidden');}
+function peerCard(u,note){
+  return `<div style="text-align:center">
+    <div style="display:flex;justify-content:center">${avatarHtml(u.avatar,u.name,u.online)}</div>
+    <h3 style="margin:8px 0 2px">${esc(u.name||'')}</h3>
+    <p class="muted">${u.online?'متصل الآن':(u.last_seen?'آخر ظهور '+timeStr(u.last_seen):'غير متصل')}</p></div>
+    <p>👤 اسم المستخدم: <b dir="ltr">${u.username?'@'+esc(u.username):'ما سجّل اسم مستخدم'}</b></p>
+    <p>📞 رقم الهاتف: <b dir="ltr">${u.phone?esc(u.phone):'—'}</b></p>
+    ${u.created?`<p>📅 تاريخ التسجيل: <b>${new Date(u.created).toLocaleDateString('ar')}</b></p>`:''}
+    ${note?`<p class="muted">${esc(note)}</p>`:''}
+    <p class="muted">هذه التفاصيل تطلع لك وحدك لأنك صاحب المحادثة معه، ولا تطلع لباقي المسجلين.</p>
+    <button class="ghost" onclick="closePeerPanel()">إغلاق</button>`;}
 async function showPeerInfo(){
   if(!chat)return;
-  if(chat.key==='self'){panel('<h3>💾 مراسلة نفسي</h3><p class="muted">محادثتك مع نفسك للمحفوظة.</p><button class="ghost" onclick="closePanel()">إغلاق</button>');return;}
-  if(chat.key==='channel'){panel('<h3>📢 قناة الحطامي</h3><p class="muted">قناة صاحب التطبيق، هو ينشر والباقون يتابعون.</p><button class="ghost" onclick="closePanel()">إغلاق</button>');return;}
+  if(chat.key==='self'){peerPanel('<h3>💾 مراسلة نفسي</h3><p class="muted">محادثتك مع نفسك للمحفوظة.</p><button class="ghost" onclick="closePeerPanel()">إغلاق</button>');return;}
+  if(chat.key==='channel'){peerPanel('<h3>📢 قناة الحطامي</h3><p class="muted">قناة صاحب التطبيق، هو ينشر والباقون يتابعون.</p><button class="ghost" onclick="closePeerPanel()">إغلاق</button>');return;}
   if(chat.key.startsWith('g')){groupMembers();return;}
-  try{const d=await api('/api/peer-info?key='+chat.key);const u=d.user;
-    panel(`<div style="text-align:center">
-      <div style="display:flex;justify-content:center">${avatarHtml(u.avatar,u.name,u.online)}</div>
-      <h3 style="margin:8px 0 2px">${esc(u.name)}</h3>
-      <p class="muted">${u.online?'متصل الآن':'غير متصل'}</p></div>
-      <p>👤 اسم المستخدم: <b dir="ltr">${u.username?'@'+esc(u.username):'ما سجّل اسم مستخدم'}</b></p>
-      <p>📞 رقم الهاتف: <b dir="ltr">${u.phone?esc(u.phone):'ما سجّل برقم هاتف'}</b></p>
-      ${u.created?`<p>📅 تاريخ التسجيل: <b>${new Date(u.created).toLocaleDateString('ar')}</b></p>`:''}
-      <p class="muted">هذه التفاصيل تطلع لك وحدك لأنك صاحب المحادثة معه، ولا تطلع لباقي المسجلين.</p>
-      <button class="ghost" onclick="closePanel()">إغلاق</button>`);
-  }catch(e){alert(e.message);}}
+  const ci=chatInfo(),known={...(chat.peer||{}),...(ci.user||{})};
+  if(!known.name)known.name=chat.name;
+  peerPanel(peerCard(known,'جارٍ جلب الرقم وتاريخ التسجيل…'));
+  try{const d=await api('/api/peer-info?key='+encodeURIComponent(chat.key));
+    if(chat)peerPanel(peerCard(d.user,''));
+  }catch(e){if(chat)peerPanel(peerCard(known,
+    'ما قدرت أجيب الرقم الآن ('+(e.message||'تعذر الاتصال')+')، جرّب الضغط على الاسم مرة ثانية.'));}}
 function chatInfo(){return chatsCache.find(c=>c.key===(chat&&chat.key))||{};}
 function buildChatMenu(){
   const c=chatInfo();

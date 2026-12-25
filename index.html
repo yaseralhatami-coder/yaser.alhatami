@@ -104,6 +104,11 @@
   .callbtns button.danger{width:58px;height:56px;min-width:58px;background:#c0392b;color:#fff;border-color:#c0392b}
   .callbtns button.ok{width:58px;height:56px;min-width:58px;background:#27ae60;color:#fff;border-color:#27ae60}
   .callbtns button.off{background:#d4af37;color:#000}
+  /* v24: زر مشاركة الشاشة سابع الأزرار، نصغّرها قليلاً حتى تتسع كلها */
+  #inCallBtns{gap:6px;padding:8px}
+  #inCallBtns button{width:46px;min-width:46px}
+  #inCallBtns button.danger{width:50px;min-width:50px}
+  #localVideo.sharing{object-fit:contain;background:#000}
   button.danger{background:#c0392b;color:#fff}button.ok{background:#27ae60;color:#fff}
   .diag{position:relative;z-index:5;color:#f5eeda;font-size:13px;min-height:18px;
     text-shadow:0 1px 6px rgba(0,0,0,.9)}
@@ -454,6 +459,7 @@
     <button onclick="playRemote(true)" title="مكبر الصوت" aria-label="مكبر الصوت"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span>مكبر</span></button>
     <button class="hidden" id="camBtn" onclick="toggleCam()" title="الكاميرا" aria-label="الكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg><span>كاميرا</span></button>
     <button class="hidden" id="switchCamBtn" onclick="switchCamera()" title="الكاميرا الخلفية" aria-label="تبديل الكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span>قلبها</span></button>
+    <button class="hidden" id="shareBtn" onclick="toggleShareScreen()" title="مشاركة الشاشة" aria-label="مشاركة الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span>شاشة</span></button>
     <button class="hidden" id="swapViewBtn" onclick="swapCallView()" title="تكبير صورتي" aria-label="تكبير صورتي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><span>تبديل</span></button>
     <button class="danger" onclick="endCall()" title="إنهاء" aria-label="إنهاء"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(135 12 12)"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></g></svg><span>إنهاء</span></button>
   </div>
@@ -1067,7 +1073,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=23');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=24');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1791,6 +1797,9 @@ const ICE={iceServers:[
   iceCandidatePoolSize:4};
 let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
 let camFacing='user',callSwapped=false,switchingCam=false;
+/* v24: مشاركة الشاشة تستبدل مسار الكاميرا عند الطرف الثاني وترجع له
+   عند الإيقاف. الكاميرا تبقى حية محلياً لكن لا تُرسل أثناء المشاركة */
+let screenTrack=null,sharingScreen=false,shareBusy=false;
 let callStartedAt=0,callClockTimer=null;
 let pollBusy=false,iceRestartT={},iceRestartN={},offerBusy={};
 /* v21: سواد الصورة — عنصر الفيديو لازم يكون مكتوماً دائماً (الصوت يمشي
@@ -1802,9 +1811,12 @@ function playVideoEl(el){if(!el)return;el.muted=true;el.autoplay=true;
   const go=()=>{const pr=el.play&&el.play();if(pr&&pr.catch)pr.catch(()=>{});};
   go();el.onloadedmetadata=go;el.oncanplay=go;}
 function attachLocalVideo(){const el=$('localVideo');if(!el)return;
-  const t=localStream&&localStream.getVideoTracks()[0];
+  const t=(sharingScreen&&screenTrack)?screenTrack
+    :(localStream&&localStream.getVideoTracks()[0]);
+  el.classList.toggle('sharing',!!(sharingScreen&&screenTrack));
+  el.classList.toggle('mirror',!(sharingScreen&&screenTrack)&&camFacing==='user');
   el.srcObject=t?new MediaStream([t]):null;playVideoEl(el);
-  if(t){t.onmute=()=>diag('كاميرتك متوقفة لحظة…');
+  if(t&&t!==screenTrack){t.onmute=()=>diag('كاميرتك متوقفة لحظة…');
     t.onunmute=()=>{playVideoEl(el);diag('');};
     t.onended=()=>diag('الكاميرا وقفت، اضغط زر الكاميرا مرة ثانية');}}
 function isCallLeader(pid){const acc=(call&&call.accepted)||[];
@@ -1838,7 +1850,8 @@ function checkVideoBlack(){
   if(isCallLeader(+pid))makeOffer(+pid,false);}
 async function resendMyVideo(pid){
   if(!call||!pcs[pid])return;
-  let t=localStream&&localStream.getVideoTracks()[0];
+  let t=(sharingScreen&&screenTrack&&screenTrack.readyState==='live')
+    ?screenTrack:(localStream&&localStream.getVideoTracks()[0]);
   if(!t){try{t=await acquireCamera(camFacing);localStream.addTrack(t);
     attachLocalVideo();}catch(e){diag(mediaErrText(e,'الكاميرا'));return;}}
   const pc=pcs[pid];
@@ -1932,6 +1945,7 @@ async function acquireCamera(facing){
   throw lastErr||new Error('camera');}
 async function getMedia(kind){
   camFacing='user';callSwapped=false;
+  sharingScreen=false;screenTrack=null;shareBusy=false;updateShareBtn();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
     throw new Error('هذا المتصفح ما يدعم المكالمات، افتح التطبيق المثبّت');
   localStream=new MediaStream();let camErr=null,audErr=null;
@@ -1956,6 +1970,7 @@ async function getMedia(kind){
   $('remoteVideo').classList.toggle('hidden',!vid||grp);
   $('camBtn').classList.toggle('hidden',!vid);
   $('switchCamBtn').classList.toggle('hidden',!vid);
+  $('shareBtn').classList.toggle('hidden',!vid);
   $('swapViewBtn').classList.toggle('hidden',!vid||grp);
   $('swapTap').classList.toggle('hidden',!vid||grp);
   updateCamBtns();applyCallView();}
@@ -1966,7 +1981,7 @@ function applyCallView(){
   r.classList.toggle('pip-video',callSwapped);
   l.classList.toggle('main-video',callSwapped);
   l.classList.toggle('pip-video',!callSwapped);
-  l.classList.toggle('mirror',camFacing==='user');
+  l.classList.toggle('mirror',!sharingScreen&&camFacing==='user');
   $('swapViewBtn').title=callSwapped?'تصغير صورتي':'تكبير صورتي';
   $('swapViewBtn').setAttribute('aria-label',$('swapViewBtn').title);}
 function swapCallView(){
@@ -1983,6 +1998,7 @@ function updateCamBtns(){
    كان يفشل دائماً. نوقف القديمة أولاً ثم نفتح الثانية برقم جهازها،
    ولو فشلت نرجع القديمة حتى لا تضيع الصورة */
 async function switchCamera(){
+  if(sharingScreen){diag('أوقف مشاركة الشاشة أولاً، ثم اقلب الكاميرا');return;}
   if(switchingCam||!localStream)return;
   const old=localStream.getVideoTracks()[0];
   if(!old){toggleCam();return;}
@@ -2044,7 +2060,12 @@ async function playRemote(manual){
 async function ensurePc(pid){
   if(pcs[pid])return pcs[pid];
   const pc=new RTCPeerConnection(ICE);pcs[pid]=pc;
-  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  let sentVideo=false;
+  localStream.getTracks().forEach(t=>{
+    if(t.kind==='video'&&sharingScreen&&screenTrack){
+      pc.addTrack(screenTrack,localStream);sentVideo=true;}
+    else{pc.addTrack(t,localStream);if(t.kind==='video')sentVideo=true;}});
+  if(!sentVideo&&sharingScreen&&screenTrack)pc.addTrack(screenTrack,localStream);
   pc.ontrack=e=>{
     const only=new MediaStream([e.track]); // فيديو وحده/صوت وحده بلا خلط
     if(e.track.kind==='audio'){$('remoteAudio').srcObject=only;}
@@ -2160,6 +2181,8 @@ function cleanupCall(){stopRingtone();call=null;pendingIce={};
   $('muteBtn').classList.remove('off');
   $('camBtn').querySelector('span').textContent='كاميرا';
   $('camBtn').classList.remove('off');
+  if(screenTrack){try{screenTrack.stop();}catch(e){}screenTrack=null;}
+  sharingScreen=false;shareBusy=false;updateShareBtn();
   Object.values(pcs).forEach(pc=>pc.close());pcs={};
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
   $('remoteVideo').srcObject=null;$('remoteAudio').srcObject=null;
@@ -2170,12 +2193,72 @@ function cleanupCall(){stopRingtone();call=null;pendingIce={};
   applyCallView();updateCamBtns();
   diag('');document.title='دردشة الحطامي';
   $('callOverlay').classList.add('hidden');}
+/* v24: مشاركة الشاشة — replaceTrack على نفس مرسل الفيديو فلا إعادة
+   تفاوض ولا قطع للمكالمة، والرجوع للكاميرا عند الإيقاف أو عند إيقافها
+   من شاشة نظام الجوال (onended). حد بصراحة: أندرويد WebView غالباً
+   لا يدعم getDisplayMedia أصلاً، فتطلع رسالة عربية واضحة بدل صمت */
+function updateShareBtn(){const b=$('shareBtn');if(!b)return;
+  b.querySelector('span').textContent=sharingScreen?'إيقاف':'شاشة';
+  b.classList.toggle('off',sharingScreen);
+  b.title=sharingScreen?'إيقاف مشاركة الشاشة':'مشاركة الشاشة';
+  b.setAttribute('aria-label',b.title);}
+async function replaceVideoEverywhere(track){
+  for(const [pid,pc] of Object.entries(pcs)){
+    const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video')||
+      (pc.getTransceivers?((pc.getTransceivers().find(tr=>tr.sender&&
+        tr.receiver&&tr.receiver.track&&tr.receiver.track.kind==='video')||{}).sender):null)||
+      pc.getSenders().find(x=>!x.track);
+    if(sender){await sender.replaceTrack(track).catch(()=>{});
+      try{const par=sender.getParameters();
+        if(!par.encodings||!par.encodings.length)par.encodings=[{}];
+        par.encodings[0].maxBitrate=sharingScreen?1200000:600000;
+        par.encodings[0].maxFramerate=sharingScreen?15:24;
+        sender.setParameters(par).catch(()=>{});}catch(e){}}
+    else if(track){pc.addTrack(track,localStream);makeOffer(+pid,false);}}}
+async function toggleShareScreen(){
+  if(!localStream||shareBusy)return;
+  if(sharingScreen){await stopShareScreen();return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
+    diag('مشاركة الشاشة ما يدعمها هذا الجوال/التطبيق. جرّبها من متصفح كمبيوتر، أو حدّث التطبيق إن نزلت نسخة تدعمها.');
+    return;}
+  shareBusy=true;$('shareBtn').disabled=true;
+  try{
+    const st=await navigator.mediaDevices.getDisplayMedia(
+      {video:{frameRate:{ideal:15,max:30}},audio:false});
+    const t=st.getVideoTracks()[0];
+    if(!t)throw new Error('no screen track');
+    try{t.contentHint='detail';}catch(e){}
+    screenTrack=t;sharingScreen=true;
+    t.onended=()=>{if(sharingScreen)stopShareScreen();};
+    await replaceVideoEverywhere(t);
+    attachLocalVideo();updateShareBtn();
+    diag('أنت تشارك شاشتك الآن 🖥️ اضغط زر الشاشة مرة ثانية للإيقاف');
+  }catch(e){
+    sharingScreen=false;screenTrack=null;updateShareBtn();
+    if(e&&(e.name==='NotSupportedError'||e.name==='TypeError'))
+      diag('مشاركة الشاشة ما يدعمها هذا الجوال/التطبيق. جرّبها من متصفح كمبيوتر.');
+    else if(e&&e.name==='NotAllowedError')
+      diag('ما بدأت مشاركة الشاشة: إما ألغيت الاختيار، أو الجوال/التطبيق ما يسمح بها. جرّب مرة ثانية أو من متصفح كمبيوتر.');
+    else diag('ما قدرنا نبدأ مشاركة الشاشة، جرّب مرة ثانية.');
+  }finally{shareBusy=false;$('shareBtn').disabled=false;}}
+async function stopShareScreen(){
+  if(!sharingScreen&&!screenTrack)return;
+  const st=screenTrack;sharingScreen=false;screenTrack=null;
+  if(st){st.onended=null;try{st.stop();}catch(e){}}
+  let cam=localStream&&localStream.getVideoTracks()[0];
+  if((!cam||cam.readyState!=='live')&&localStream){
+    try{cam=await acquireCamera(camFacing);localStream.addTrack(cam);}
+    catch(e){cam=null;diag(mediaErrText(e,'الكاميرا'));}}
+  await replaceVideoEverywhere(cam||null);
+  attachLocalVideo();updateShareBtn();
+  if(cam)diag('وقفت مشاركة الشاشة ورجعت الكاميرا 📷');}
 function toggleMute(){if(!localStream)return;
   const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
   $('muteBtn').querySelector('span').textContent=t.enabled?'كتم':'مكتوم';
   $('muteBtn').classList.toggle('off',!t.enabled);
   $('muteBtn').title=t.enabled?'كتم':'إلغاء الكتم';}
 async function toggleCam(){if(!localStream)return;
+  if(sharingScreen){diag('أنت تشارك شاشتك الآن، أوقف المشاركة أولاً لتشغيل الكاميرا');return;}
   let t=localStream.getVideoTracks()[0];
   if(!t){ // الكاميرا ما اشتغلت أول المكالمة: زر الكاميرا يعيد المحاولة
     try{t=await acquireCamera(camFacing);localStream.addTrack(t);

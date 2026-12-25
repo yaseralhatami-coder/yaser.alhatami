@@ -756,6 +756,19 @@ const server = http.createServer(async (req, res) => {
         key: 'u' + admin.id, user: publicUser(admin, me.id) });
     }
 
+    /* v20: تفاصيل تسجيل الطرف الثاني (الرقم واسم المستخدم) عند الضغط
+       على اسمه داخل المحادثة — لصاحب المحادثة فقط: لازم يعرفه (أضافه
+       أو بينهما محادثة)، ولا تطلع لباقي المسجلين ولا في أي قائمة */
+    if (P === '/api/peer-info') {
+      const key = String(url.searchParams.get('key') || '');
+      const other = key.startsWith('u') ? userById(+key.slice(1)) : null;
+      if (!other || other.id === me.id || !isKnown(me.id, other.id))
+        return send(res, 404, { error: 'تفاصيل هذا المستخدم غير متاحة' });
+      return send(res, 200, { user: { ...publicUser(other, me.id),
+        phone: other.phone || null, username: other.username || null,
+        created: +other.created || 0 } });
+    }
+
     /* ---------- users / chats list ---------- */
     if (P === '/api/users') {
       const q = String(url.searchParams.get('q') || '').trim();
@@ -1346,7 +1359,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=19', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=20', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

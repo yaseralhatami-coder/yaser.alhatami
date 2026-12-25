@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v19: instant delivery (long-poll), honest presence, delivered ticks, call timer, reliable pip swap, clearer call buttons -->
+<!-- alhatami-chat v20: camera fix (fallback + stop-old-before-flip), contacts refresh button, optimistic send + keyboard stays, peer details on name tap, fresh avatars everywhere -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -378,8 +378,8 @@
   <section id="chat" class="hidden">
     <div class="chatbar">
       <button class="ghost" onclick="backHome()">→</button>
-      <div class="avatar" id="chatAvatar">✦</div>
-      <div class="who"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
+      <div class="avatar" id="chatAvatar" onclick="showPeerInfo()" style="cursor:pointer">✦</div>
+      <div class="who" onclick="showPeerInfo()" style="cursor:pointer"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
       <span id="callBtns">
         <button class="iconbtn" onclick="startCall('video')" aria-label="مكالمة فيديو">🎥</button>
         <button class="iconbtn" onclick="startCall('audio')" aria-label="مكالمة صوتية">📞</button>
@@ -400,7 +400,7 @@
         <button onclick="pickFile('chatCamera')" aria-label="الكاميرا">📷</button>
       </div>
       <button class="round" id="micBtn" onclick="voiceMsg()" aria-label="رسالة صوتية">🎤</button>
-      <button class="round send hidden" id="sendBtn" onclick="sendMsg()" aria-label="إرسال"><span>◀</span></button>
+      <button class="round send hidden" id="sendBtn" onpointerdown="event.preventDefault();sendMsg()" onclick="event.preventDefault()" aria-label="إرسال"><span>◀</span></button>
     </div>
   </section>
 </main>
@@ -779,11 +779,13 @@ function newChat(){
     <select id="addCountry" style="direction:ltr;text-align:left">${COUNTRIES.map(c=>`<option value="${c[3]}">${c[0]} ${lang==='en'?c[2]:c[1]} +${c[3]}</option>`).join('')}</select>
     <input id="addQuery" placeholder="رقم صاحبك المحلي أو +9677... أو اسم المستخدم">
     <button onclick="addContact()">إضافة وفتح المحادثة</button>
-    <button class="ghost" onclick="syncPhoneContacts(true)">📇 مزامنة جهات اتصال الجوال</button>
+    <button class="ghost" id="refreshContactsBtn" onclick="refreshContacts()">🔄 تحديث سجل الأسماء</button>
+    <h4 style="margin:12px 0 4px">📇 سجل الأسماء — المسجلون الذين أرقامهم عندك</h4>
+    <div id="contactsList"><p class="muted">جارٍ التحميل…</p></div>
     <p class="muted">من سجّل ورقمه محفوظ عندك يطلع عندك، ولو الرقم مو عندك ما يطلع. الأسماء ما تُرسل، وجهات غير المسجلين ما تُحفظ. احفظ رقم صاحبك بمفتاح دولته (مثال +967 لليمن) عشان يطابق.</p>
     <button class="ghost" onclick="closePanel()">إلغاء</button>`);
   $('addCountry').value=countryCode;
-  $('addQuery').focus();}
+  refreshContactsList();}
 async function addContact(){
   try{const d=await post('/api/contacts/add',{query:fullPhone($('addQuery').value,($('addCountry')||{}).value)});
     closePanel();openChat(d.key,d.user.name);
@@ -796,20 +798,43 @@ function syncPhoneContacts(manual){
   if(!(window.HatamiAndroid&&HatamiAndroid.syncContacts)){
     if(manual)alert('مزامنة جهات الاتصال من التطبيق المثبّت (APK 1.4) بعد السماح بجهات الاتصال. في المتصفح أضف صاحبك برقمه الكامل من ✏️');
     return;}
-  if(contactsSyncBusy)return;
+  if(contactsSyncBusy){const b=$('refreshContactsBtn');if(b){b.disabled=false;b.textContent='🔄 تحديث سجل الأسماء';}return;}
   contactsSyncBusy=true;contactsSyncManual=!!manual;
   try{HatamiAndroid.syncContacts(manual?'1':'0');}
   catch(e){contactsSyncBusy=false;if(manual)alert('ما قدرنا نقرأ جهات الاتصال، تأكد من السماح لها في إعدادات الجوال');}}
+/* v20: زر تحديث سجل الأسماء — يعيد قراءة جهات اتصال الجوال فيطلع
+   المسجل الجديد الذي رقمه محفوظ عندك، بلا قائمة عامة وبلا أرقام للآخرين */
+async function refreshContactsList(){
+  const el=$('contactsList');if(!el)return;
+  try{const d=await api('/api/users');
+    el.innerHTML=d.users.map(u=>`<div class="wa-row" onclick="closePanel();openChat('u${u.id}','${esc(u.name).replace(/'/g,'')}')">
+      ${avatarHtml(u.avatar,u.name,u.online)}
+      <div class="wa-main"><div class="wa-name">${esc(u.name)}</div>
+      <div class="wa-last">${u.username?'@'+esc(u.username)+' — ':''}${u.online?'متصل الآن':'غير متصل'}</div></div>
+      </div>`).join('')||
+      '<p class="muted">لا أحد في سجلك بعد. اضغط «تحديث سجل الأسماء» أو أضف صاحبك برقمه فوق.</p>';
+  }catch(e){el.innerHTML='<p class="muted">ما قدرنا نحدّث السجل، تأكد من النت واضغط التحديث مرة ثانية.</p>';}}
+function refreshContacts(){
+  const btn=$('refreshContactsBtn');
+  if(btn){btn.disabled=true;btn.textContent='🔄 جارٍ تحديث سجل الأسماء…';}
+  if(window.HatamiAndroid&&HatamiAndroid.syncContacts){syncPhoneContacts(true);}
+  else{refreshContactsList().finally(()=>{if(btn){btn.disabled=false;
+    btn.textContent='🔄 تحديث سجل الأسماء';}});
+    alert('حدّثت سجلك من المسجلين المعروفين عندك. عشان يطلع مسجل جديد رقمه محفوظ في جوالك، افتح التطبيق المثبّت واضغط التحديث هناك، أو أضفه برقمه الكامل فوق.');}}
 window.__hatamiContacts=async function(json,err){
   const manual=contactsSyncManual;contactsSyncBusy=false;contactsSyncManual=false;
   if(err){if(manual)alert(err);return;}
   let phones=[];try{phones=JSON.parse(json||'[]');}catch(e){}
   try{const d=await post('/api/contacts/sync',{phones});
-    loadChats();
+    loadChats();refreshContactsList();
+    const btn=$('refreshContactsBtn');
+    if(btn){btn.disabled=false;btn.textContent='🔄 تحديث سجل الأسماء';}
     if(manual)alert(d.matched
-      ?('تمت المزامنة ✅ طلع عندك '+d.matched+' من جهات اتصالك المسجلين في التطبيق')
-      :'تمت المزامنة، ما في أحد من جهات اتصالك مسجل في التطبيق بعد');
-  }catch(e){if(manual)alert(e.message);}};
+      ?('تم تحديث سجل الأسماء ✅ عندك '+d.matched+' من جهات اتصالك مسجلين في التطبيق'+(d.added?'، منهم '+d.added+' جدد طلعوا الآن':''))
+      :'تم التحديث، ما في أحد من جهات اتصالك مسجل في التطبيق بعد');
+  }catch(e){const btn=$('refreshContactsBtn');
+    if(btn){btn.disabled=false;btn.textContent='🔄 تحديث سجل الأسماء';}
+    if(manual)alert(e.message);}};
 async function markAllRead(){await post('/api/mark-all-read');loadChats();}
 async function toggleAirplane(){
   const d=await api('/api/me');
@@ -947,7 +972,7 @@ async function openSettings(){
     ${u.is_admin?'<button class="ghost" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>':''}
     <button class="ghost" onclick="openSupport()">🛟 فريق الدعم</button>
     <p class="muted">فريق الدعم هنا في الإعدادات بس؛ اسم صاحب التطبيق يطلع عند الناس كما هو بلا «(فريق الدعم)» جنبه.</p>
-    <button class="ghost" onclick="syncPhoneContacts(true)">📇 مزامنة جهات اتصال الجوال</button>
+    <button class="ghost" onclick="syncPhoneContacts(true)">🔄 تحديث سجل الأسماء (مزامنة جهات الاتصال)</button>
     <p class="muted">من سجّل ورقمه محفوظ عندك يطلع عندك، ولو الرقم مو عندك ما يطلع. الأسماء ما تُرسل، وجهات غير المسجلين ما تُحفظ. احفظ رقم صاحبك بمفتاح دولته (مثال +967 لليمن) عشان يطابق.</p>
     <button class="ghost" onclick="enableNotifications()">🔔 تفعيل الإشعارات (حتى والتطبيق مسكر)</button>
     <button class="ghost" onclick="testPush()">🔔 إشعار تجريبي</button>
@@ -971,7 +996,7 @@ async function saveProfile(){
     username:$('setUsername').value,phone:$('setPhone').value,email:$('setEmail').value});
     me={...me,...d.user};$('meName').textContent=me.name;alert('تم الحفظ ✅');openSettings();
   }catch(e){alert(e.message);}}
-async function setAvatar(a){await post('/api/profile',{avatar:a});openSettings();}
+async function setAvatar(a){const d=await post('/api/profile',{avatar:a});me=d.user;loadChats();openSettings();}
 async function toggleTheme(){
   const light=!document.body.classList.contains('light');
   document.body.classList.toggle('light',light);
@@ -1026,7 +1051,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=19');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=20');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1125,7 +1150,7 @@ async function callUser(id,name,kind){
 async function loadCalls(){try{
   const log=JSON.parse(localStorage.getItem('hatami_call_log')||'[]');
   $('callLog').innerHTML=log.map(c=>`<div class="wa-row">
-    ${avatarHtml('',c.name,false)}
+    ${avatarHtml((chatsCache.find(x=>x.name===c.name&&x.user)||{user:{}}).user.avatar||'',c.name,false)}
     <div class="wa-main"><div class="wa-name">${esc(c.name)}</div>
     <div class="wa-last">${c.dir==='واردة'?'↙':'↗'} ${c.dir} —
       ${c.kind==='video'?'🎥 فيديو':'📞 صوتية'}</div></div>
@@ -1282,7 +1307,7 @@ async function compressImage(file,max=900){
 $('fileInput').addEventListener('change',async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
   try{
-    if(filePurpose==='avatar'){await post('/api/profile',{avatar:await compressImage(file,300)});openSettings();}
+    if(filePurpose==='avatar'){const d=await post('/api/profile',{avatar:await compressImage(file,300)});me=d.user;loadChats();openSettings();}
     else if(filePurpose==='statusImage')postStatus('image',{url:await compressImage(file)});
     else if(filePurpose==='statusVideo'){
       const prepared=await prepareStatusVideo(file);
@@ -1317,6 +1342,24 @@ async function openChat(key,name){
     if(Date.now()-lastKeyAt>1500) // لا طلبات ثقيلة أثناء الكتابة
       api('/api/chats').then(d=>checkNewMessages(d.chats)).catch(()=>{});},2500);}
 function backHome(){chat=null;showTab('chats');}
+/* v20: الضغط على الاسم/الصورة داخل المحادثة يطلع تفاصيل التسجيل
+   (الرقم واسم المستخدم) لصاحب المحادثة فقط — الخادم يتحقق أنه يعرفه */
+async function showPeerInfo(){
+  if(!chat)return;
+  if(chat.key==='self'){panel('<h3>💾 مراسلة نفسي</h3><p class="muted">محادثتك مع نفسك للمحفوظة.</p><button class="ghost" onclick="closePanel()">إغلاق</button>');return;}
+  if(chat.key==='channel'){panel('<h3>📢 قناة الحطامي</h3><p class="muted">قناة صاحب التطبيق، هو ينشر والباقون يتابعون.</p><button class="ghost" onclick="closePanel()">إغلاق</button>');return;}
+  if(chat.key.startsWith('g')){groupMembers();return;}
+  try{const d=await api('/api/peer-info?key='+chat.key);const u=d.user;
+    panel(`<div style="text-align:center">
+      <div style="display:flex;justify-content:center">${avatarHtml(u.avatar,u.name,u.online)}</div>
+      <h3 style="margin:8px 0 2px">${esc(u.name)}</h3>
+      <p class="muted">${u.online?'متصل الآن':'غير متصل'}</p></div>
+      <p>👤 اسم المستخدم: <b dir="ltr">${u.username?'@'+esc(u.username):'ما سجّل اسم مستخدم'}</b></p>
+      <p>📞 رقم الهاتف: <b dir="ltr">${u.phone?esc(u.phone):'ما سجّل برقم هاتف'}</b></p>
+      ${u.created?`<p>📅 تاريخ التسجيل: <b>${new Date(u.created).toLocaleDateString('ar')}</b></p>`:''}
+      <p class="muted">هذه التفاصيل تطلع لك وحدك لأنك صاحب المحادثة معه، ولا تطلع لباقي المسجلين.</p>
+      <button class="ghost" onclick="closePanel()">إغلاق</button>`);
+  }catch(e){alert(e.message);}}
 function chatInfo(){return chatsCache.find(c=>c.key===(chat&&chat.key))||{};}
 function buildChatMenu(){
   const c=chatInfo();
@@ -1401,12 +1444,19 @@ function renderMsg(m){
     <span class="meta">${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
     ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}
     ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${(m.read||m.delivered)?'✓✓':'✓'}</span>`:''}</span></div>`;}
+const tempMsgs={};
 let lastMsgs=[], msgsStickBottom=true, lastMsgsSig='', loadMsgsBusy=false, loadMsgsAgain=false, lastKeyAt=0;
 async function loadMsgs(){if(!chat)return;
   if(loadMsgsBusy){loadMsgsAgain=true;return;} // لا طلبات متراكمة تعلّق الكتابة
   loadMsgsBusy=true;try{
   const q=$('chatSearch').classList.contains('hidden')?'':$('chatSearch').value;
   const d=await api('/api/messages?key='+chat.key+(q?'&q='+encodeURIComponent(q):''));
+  if(d.with){chat.peer=d.with; // v20: صورة واسم الطرف الثاني يتحدثان فوراً
+    const av=$('chatAvatar');
+    if(av&&av.dataset.av!==(d.with.avatar||'')){av.dataset.av=d.with.avatar||'';
+      av.outerHTML=avatarHtml(d.with.avatar,d.with.name,d.with.online)
+        .replace('class="avatar"','class="avatar" id="chatAvatar" onclick="showPeerInfo()" style="cursor:pointer" data-av="'+esc(d.with.avatar||'')+'"');}
+    if(d.with.name)$('chatName').textContent=d.with.name;}
   $('chatStatus').textContent=d.typing?'يكتب الآن…':
     d.with?(d.with.online?'متصل الآن':(d.with.last_seen?'آخر ظهور '+timeStr(d.with.last_seen):'غير متصل')):
     d.group?d.group.members.length+' عضو':
@@ -1436,6 +1486,15 @@ async function loadMsgs(){if(!chat)return;
   const oldTop=box.scrollTop;
   box.innerHTML=merged.map(renderMsg).join('')||
     '<p class="muted">لا رسائل بعد، ابدأ الكلام</p>';
+  // v20: الرسائل المتفائلة المعلقة تبقى ظاهرة حتى يؤكدها الخادم
+  for(const [tid,t] of Object.entries(tempMsgs)){
+    if(t.key!==chat.key||document.getElementById(tid))continue;
+    if(box.querySelector('p.muted'))box.innerHTML='';
+    const div=document.createElement('div');
+    div.className='m me';div.id=tid;
+    div.innerHTML=esc(t.body).replace(/\n/g,'<br>')+
+      '<span class="meta">⏳</span>';
+    box.appendChild(div);}
   box.scrollTop=atBottom?box.scrollHeight:oldTop;
   msgsStickBottom=false;
 }catch(e){}finally{loadMsgsBusy=false;
@@ -1443,7 +1502,8 @@ async function loadMsgs(){if(!chat)return;
 async function votePoll(id,choice){await post('/api/poll/vote',{id,choice});loadMsgs();}
 let lastTyping=0,typingTimer=null;
 function typing(){ // مؤجل: يرسل بعد توقف، ومرة كل 5 ثوانٍ كحد أقصى
-  if(!chat||Date.now()-lastTyping<5000&&typingTimer)return;
+  if(!chat||!$('body').value.trim())return;
+  if(Date.now()-lastTyping<5000&&typingTimer)return;
   clearTimeout(typingTimer);
   typingTimer=setTimeout(()=>{typingTimer=null;
     if(chat&&Date.now()-lastTyping>5000){
@@ -1453,15 +1513,39 @@ async function sendKind(kind,body,data,extra){
   try{await post('/api/messages',{key:chat.key,kind,body,data,
     reply_to:replyTo,burn:burnMode,...(extra||{})});
     replyTo=0;$('replyBar').classList.add('hidden');msgsStickBottom=true;loadMsgs();beepSend();
-  }catch(e){alert(e.message);}}
+    return true;
+  }catch(e){alert(e.message);return false;}}
 function beepSend(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
   const o=audioCtx.createOscillator(),g=audioCtx.createGain();
   o.frequency.value=1200;g.gain.setValueAtTime(.06,audioCtx.currentTime);
   g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+.08);
   o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.08);}catch(e){}}
-async function sendMsg(){const body=$('body').value.trim();if(!body)return;
-  $('body').value='';clearTimeout(typingTimer);composerInput();
-  await sendKind('text',body,{});}
+/* v20: إرسال فوري متفائل — الرسالة تطلع عندك لحظتها، والكيبورد يبقى
+   مفتوحاً والتركيز في مكان الكتابة، وزر الإرسال ما يعلّق ولا يسرق التركيز */
+let tempSeq=0;
+function sendMsg(){const b=$('body'),body=b.value.trim();if(!body||!chat)return;
+  b.value='';b.style.height='';clearTimeout(typingTimer);
+  composerHas=false;$('sendBtn').classList.add('hidden');
+  $('micBtn').classList.remove('hidden');
+  const tid='tmp'+(++tempSeq);
+  tempMsgs[tid]={body,key:chat.key,reply_to:replyTo,burn:burnMode};
+  const box=$('msgs');
+  if(box.querySelector('p.muted'))box.innerHTML='';
+  const div=document.createElement('div');
+  div.className='m me';div.id=tid;
+  div.innerHTML=esc(body).replace(/\n/g,'<br>')+
+    '<span class="meta">'+timeStr(Date.now())+' ⏳</span>';
+  box.appendChild(div);box.scrollTop=box.scrollHeight;msgsStickBottom=true;
+  try{b.focus({preventScroll:true});}catch(e){b.focus();}
+  post('/api/messages',{key:chat.key,kind:'text',body,
+    reply_to:replyTo,burn:burnMode}).then(()=>{
+      replyTo=0;$('replyBar').classList.add('hidden');
+      delete tempMsgs[tid];beepSend();lastMsgsSig='';loadMsgs();
+    }).catch(()=>{
+      div.innerHTML=esc(body).replace(/\n/g,'<br>')+
+        '<span class="meta" style="color:#e74c3c">ما وصلت ❌ اضغط لإعادة الإرسال</span>';
+      div.onclick=()=>{div.remove();const t=tempMsgs[tid];delete tempMsgs[tid];
+        if(t&&chat&&chat.key===t.key){$('body').value=t.body;sendMsg();}};});}
 $('body').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMsg();}});
 let composerHas=null,composerRaf=0,composerLines=1;
@@ -1473,7 +1557,7 @@ function composerInput(){lastKeyAt=Date.now();typing();
   // قياس الارتفاع (scrollHeight) يعلّق الكتابة إذا تكرر مع كل حرف:
   // نقيس فقط عند سطر جديد/نص طويل، ومرة واحدة في إطار الرسم
   const lines=b.value.split('\n').length;
-  if(lines!==composerLines||b.value.length>90){composerLines=lines;
+  if(lines!==composerLines){composerLines=lines;
     if(composerRaf)return;
     composerRaf=requestAnimationFrame(()=>{composerRaf=0;
       b.style.height='auto';
@@ -1716,14 +1800,47 @@ async function onSignal(s){
     else (pendingIce[pid]=pendingIce[pid]||[]).push(s.data);}}
 function sendSignal(type,data,to){return post('/api/call/signal',
   {callId:call.id,type,data,to});}
+/* v20: الكاميرا ببدائل متدرجة — بعض الجوالات ترفض قيود الحجم/الاتجاه
+   فترجع خطأ والكاميرا ما تشتغل أبداً. نجرب من الأخف للأخف، ولو رُفض
+   إذن الكاميرا تكمل المكالمة صوتاً مع رسالة واضحة وزر كاميرا يعيد المحاولة */
+function mediaErrText(e,what){
+  if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError'))
+    return 'إذن '+what+' مرفوض. اسمح به من إعدادات الجوال: التطبيقات ← دردشة الحطامي ← الأذونات ← '+what+'، ثم اضغط زر الكاميرا مرة ثانية.';
+  if(e&&e.name==='NotFoundError')return 'ما لقينا '+what+' في هذا الجوال.';
+  if(e&&e.name==='NotReadableError')return what+' مشغولة بتطبيق ثانٍ، اقفله وجرّب مرة ثانية.';
+  return 'ما قدرنا نشغّل '+what+'، جرّب مرة ثانية.';}
+async function acquireCamera(facing){
+  const tries=[
+    {facingMode:{exact:facing},width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}},
+    {facingMode:facing,width:{ideal:640},height:{ideal:480}},
+    {facingMode:facing},true];
+  let lastErr=null;
+  for(const v of tries){
+    try{const st=await navigator.mediaDevices.getUserMedia({audio:false,video:v});
+      const t=st.getVideoTracks()[0];if(t)return t;lastErr=new Error('no track');
+    }catch(e){lastErr=e;
+      if(e.name==='NotAllowedError'||e.name==='SecurityError')throw e;}}
+  throw lastErr||new Error('camera');}
 async function getMedia(kind){
   camFacing='user';callSwapped=false;
-  localStream=await navigator.mediaDevices.getUserMedia(
-    {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
-     video:kind==='video'?{facingMode:'user',
-       width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:30}}:false});
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
+    throw new Error('هذا المتصفح ما يدعم المكالمات، افتح التطبيق المثبّت');
+  localStream=new MediaStream();let camErr=null,audErr=null;
+  try{const a=await navigator.mediaDevices.getUserMedia(
+    {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    a.getAudioTracks().forEach(t=>localStream.addTrack(t));
+  }catch(e){audErr=e;}
+  if(kind==='video'){
+    try{localStream.addTrack(await acquireCamera('user'));}
+    catch(e){camErr=e;}}
+  if(!localStream.getTracks().length)
+    throw new Error(mediaErrText(camErr||audErr,kind==='video'?'الكاميرا والميكروفون':'الميكروفون'));
   $('callOverlay').classList.toggle('video-mode',kind==='video');
   $('localVideo').srcObject=localStream;
+  $('localVideo').play().catch(()=>{});
+  if(camErr)setTimeout(()=>diag(mediaErrText(camErr,'الكاميرا')+
+    ' المكالمة شغالة صوتاً الآن.'),300);
+  else if(audErr)setTimeout(()=>diag(mediaErrText(audErr,'الميكروفون')),300);
   const vid=kind==='video',grp=!!(call&&call.group_id);
   $('callStage').classList.toggle('hidden',!vid);
   $('callHint').classList.toggle('hidden',!vid||grp);
@@ -1754,32 +1871,48 @@ function updateCamBtns(){
     ?'الكاميرا الخلفية':'الكاميرا الأمامية';
   $('switchCamBtn').setAttribute('aria-label',$('switchCamBtn').title);}
 // تبديل الكاميرا الأمامية والخلفية أثناء المكالمة دون قطعها
+/* v20: أغلب جوالات أندرويد ما تفتح كاميرا ثانية والأولى شغالة، فالقلب
+   كان يفشل دائماً. نوقف القديمة أولاً ثم نفتح الثانية برقم جهازها،
+   ولو فشلت نرجع القديمة حتى لا تضيع الصورة */
 async function switchCamera(){
   if(switchingCam||!localStream)return;
-  const old=localStream.getVideoTracks()[0];if(!old)return;
+  const old=localStream.getVideoTracks()[0];
+  if(!old){toggleCam();return;}
   switchingCam=true;$('switchCamBtn').disabled=true;
   const want=camFacing==='user'?'environment':'user';
-  try{
-    let stream;
-    try{stream=await navigator.mediaDevices.getUserMedia(
-      {audio:false,video:{facingMode:{exact:want}}});}
-    catch(e){stream=await navigator.mediaDevices.getUserMedia(
-      {audio:false,video:{facingMode:want}});}
-    const track=stream.getVideoTracks()[0];
-    if(!track)throw new Error('ما في كاميرا ثانية');
-    track.enabled=old.enabled;
+  const wasEnabled=old.enabled,oldId=(old.getSettings()||{}).deviceId;
+  let otherId=null;
+  try{const devs=await navigator.mediaDevices.enumerateDevices();
+    const cams=devs.filter(d=>d.kind==='videoinput'&&d.deviceId);
+    const other=cams.find(d=>d.deviceId!==oldId);
+    if(other)otherId=other.deviceId;}catch(e){}
+  old.stop();localStream.removeTrack(old);
+  let track=null;
+  if(otherId){try{const st=await navigator.mediaDevices.getUserMedia(
+    {audio:false,video:{deviceId:{exact:otherId},
+      width:{ideal:640},height:{ideal:480}}});
+    track=st.getVideoTracks()[0];}catch(e){}}
+  if(!track){try{track=await acquireCamera(want);}catch(e){
+    try{track=await acquireCamera(camFacing);}catch(e2){
+      diag(mediaErrText(e,'الكاميرا'));}}}
+  if(track){
+    track.enabled=wasEnabled;
+    const got=(track.getSettings()||{}).facingMode;
+    if(got==='user'||got==='environment')camFacing=got;
+    else if(otherId)camFacing=want;
+    localStream.addTrack(track);
     for(const pc of Object.values(pcs)){
-      const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video');
-      if(sender)await sender.replaceTrack(track);}
-    localStream.removeTrack(old);localStream.addTrack(track);old.stop();
-    camFacing=want;
+      const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video')||
+        (pc.getTransceivers?((pc.getTransceivers().find(tr=>tr.sender&&
+          tr.receiver&&tr.receiver.track&&tr.receiver.track.kind==='video')||{}).sender):null);
+      if(sender)await sender.replaceTrack(track).catch(()=>{});
+      else pc.addTrack(track,localStream);}
     $('localVideo').srcObject=null;$('localVideo').srcObject=localStream;
     $('localVideo').play().catch(()=>{});
     updateCamBtns();applyCallView();
     diag(camFacing==='user'?'الكاميرا الأمامية شغالة 📷':'الكاميرا الخلفية شغالة 📷');
-  }catch(e){
-    diag('ما قدرت أبدّل الكاميرا، يمكن جوالك فيه كاميرا وحدة أو المتصفح منعها');
-  }finally{switchingCam=false;$('switchCamBtn').disabled=false;}}
+  }
+  switchingCam=false;$('switchCamBtn').disabled=false;}
 function diag(t){const d=$('callDiag');if(d)d.textContent=t;}
 /* v19: مؤقت مدة المكالمة من أول اتصال فعلي، يبقى ماشياً مع إعادة الاتصال */
 function fmtDuration(ms){const s=Math.max(0,Math.floor(ms/1000));
@@ -1893,14 +2026,12 @@ async function startCall(kind){
     call={...d.call,peerName:chat.name,incoming:false};
     showCall(chat.name,body.group_id?'مكالمة جماعية… يرنّ عند الأعضاء':'يرنّ… انتظر يقبل',false);
     startRingtone('outgoing');logCall(chat.name,kind,'صادرة');
-  }catch(e){cleanupCall();alert(e.name==='NotAllowedError'
-    ?'اسمح بالميكروفون والكاميرا من المتصفح عشان تتصل':e.message);}}
+  }catch(e){cleanupCall();alert(e.message);}}
 async function answerCall(accept){stopRingtone();
   try{if(accept)await getMedia(call.kind);
     await post('/api/call/respond',{callId:call.id,accept});
     if(accept)showCall(call.peerName,'جارٍ الاتصال…',false);else cleanupCall();
-  }catch(e){cleanupCall();alert(e.name==='NotAllowedError'
-    ?'اسمح بالميكروفون والكاميرا من المتصفح عشان ترد':e.message);}}
+  }catch(e){cleanupCall();alert(e.message);}}
 async function endCall(){const id=call&&call.id;cleanupCall();
   if(id)post('/api/call/end',{callId:id}).catch(()=>{});}
 function cleanupCall(){stopRingtone();call=null;pendingIce={};
@@ -1927,8 +2058,19 @@ function toggleMute(){if(!localStream)return;
   $('muteBtn').querySelector('span').textContent=t.enabled?'كتم':'مكتوم';
   $('muteBtn').classList.toggle('off',!t.enabled);
   $('muteBtn').title=t.enabled?'كتم':'إلغاء الكتم';}
-function toggleCam(){if(!localStream)return;
-  const t=localStream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;
+async function toggleCam(){if(!localStream)return;
+  let t=localStream.getVideoTracks()[0];
+  if(!t){ // الكاميرا ما اشتغلت أول المكالمة: زر الكاميرا يعيد المحاولة
+    try{t=await acquireCamera(camFacing);localStream.addTrack(t);
+      for(const [pid,pc] of Object.entries(pcs)){
+        const sender=pc.getSenders().find(x=>!x.track);
+        if(sender)await sender.replaceTrack(t).catch(()=>{});
+        else{pc.addTrack(t,localStream);makeOffer(+pid,true);}}
+      $('localVideo').srcObject=null;$('localVideo').srcObject=localStream;
+      $('localVideo').play().catch(()=>{});
+      diag('الكاميرا اشتغلت 📷');
+    }catch(e){diag(mediaErrText(e,'الكاميرا'));return;}}
+  else t.enabled=!t.enabled;
   $('camBtn').querySelector('span').textContent=t.enabled?'كاميرا':'مطفية';
   $('camBtn').classList.toggle('off',!t.enabled);
   $('camBtn').title=t.enabled?'الكاميرا':'الكاميرا مطفية';}

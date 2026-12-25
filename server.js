@@ -195,6 +195,8 @@ function publicUser(u, meId) {
     email: self ? (u.email || null) : null,
     // خصوصية الصورة: صاحبها يشوفها دائماً، والباقون فقط إذا ما أطفأ «إظهار صورتي للآخرين»
     avatar: (self || !u.hide_avatar) ? (u.avatar || '') : '',
+    // v26: حركة الصورة الشخصية (CSS) تطلع مع الصورة عند الكل، وتختفي معها إن أطفأ إظهارها
+    avatar_fx: (self || !u.hide_avatar) ? (u.avatar_fx || '') : '',
     show_avatar: !u.hide_avatar,
     online: !hide && now() - (+u.last_seen || 0) < ONLINE_MS && !u.airplane,
     last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId() };
@@ -545,7 +547,7 @@ const server = http.createServer(async (req, res) => {
       const user = { id: nextId(), name, phone, email, username,
         pass_hash: hashPassword(password), last_seen: now(), created: now(),
         pin_hash: '', airplane: 0, airplane_since: 0, hide_last_seen: 0, hide_avatar: 0,
-        avatar: '', recovery_hash: sha(recovery), theme: 'dark' };
+        avatar: '', avatar_fx: '', recovery_hash: sha(recovery), theme: 'dark' };
       S.users.push(user); claimOfficialAdmin(); save();
       return newSession(res, user, { recovery_code: recovery });
     }
@@ -667,6 +669,8 @@ const server = http.createServer(async (req, res) => {
       if (b.phone !== undefined) me.phone = normPhone(b.phone) || null;
       if (b.email !== undefined) me.email = norm(b.email) || null;
       if (b.avatar !== undefined) me.avatar = String(b.avatar).slice(0, 300000);
+      if (b.avatar_fx !== undefined) // v26: حركة الصورة من قائمة ثابتة بس
+        me.avatar_fx = ['shine','pulse','ring','wave'].includes(b.avatar_fx) ? b.avatar_fx : '';
       if (b.hide_last_seen !== undefined) me.hide_last_seen = b.hide_last_seen ? 1 : 0;
       if (b.show_avatar !== undefined) me.hide_avatar = b.show_avatar ? 0 : 1;
       if (b.hide_avatar !== undefined) me.hide_avatar = b.hide_avatar ? 1 : 0;
@@ -1359,7 +1363,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=25', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=26', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

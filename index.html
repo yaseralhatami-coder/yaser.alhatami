@@ -125,6 +125,24 @@
   /* v25: معاينة الصورة الشخصية في الإعدادات مكان الدائرة */
   .set-avatar{display:flex;justify-content:center;margin:10px 0}
   .set-avatar .avatar{width:96px;height:96px;font-size:44px;border:3px solid #d4af37;overflow:hidden}
+  /* v26: صورة شخصية متحركة — حركة CSS خالصة يختارها صاحب الحساب
+     وتظهر عنده وعند الآخرين (قائمة/محادثة/إعدادات) */
+  .avatar.avfx-shine::after{content:'';position:absolute;inset:0;border-radius:50%;
+    background:linear-gradient(115deg,transparent 30%,rgba(255,215,110,.75) 50%,transparent 70%);
+    transform:translateX(120%);animation:avfxShine 3.2s ease-in-out infinite;pointer-events:none;z-index:2}
+  @keyframes avfxShine{0%,55%{transform:translateX(120%)}85%,100%{transform:translateX(-120%)}}
+  .avatar.avfx-pulse{animation:avfxPulse 1.9s ease-in-out infinite!important}
+  @keyframes avfxPulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(212,175,55,.55)}
+    50%{transform:scale(1.07);box-shadow:0 0 0 6px rgba(212,175,55,0)}}
+  .avatar.avfx-ring::before{content:'';position:absolute;inset:1px;border-radius:50%;
+    border:3px dashed #d4af37;animation:avfxSpin 9s linear infinite;pointer-events:none;z-index:2}
+  @keyframes avfxSpin{to{transform:rotate(360deg)}}
+  .avatar.avfx-wave{animation:avfxWave 2.6s ease-in-out infinite!important;transform-origin:50% 85%}
+  @keyframes avfxWave{0%,100%{transform:perspective(220px) rotateY(-13deg) rotate(-2deg) translateY(0)}
+    50%{transform:perspective(220px) rotateY(13deg) rotate(2deg) translateY(-2px)}}
+  .fx-row{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0 8px}
+  .fx-row button{width:auto;margin:0}
+  .fx-row button.fx-on{background:#d4af37;color:#000;border-color:#d4af37}
   .avatar .pres{position:absolute;bottom:2px;inset-inline-start:2px;width:13px;height:13px;
     border-radius:50%;background:#35d05a;border:2px solid #111}
   .wa-main{flex:1;min-width:0}
@@ -487,11 +505,13 @@ function listTime(t){const d=new Date(t),n=new Date();
   const sameDay=d.toDateString()===n.toDateString();
   const y=new Date(n-86400000).toDateString()===d.toDateString();
   return sameDay?timeStr(t):y?'أمس':d.toLocaleDateString('ar',{day:'numeric',month:'numeric'});}
-function avatarHtml(av,name,online){
+const AVATAR_FX=['shine','pulse','ring','wave'];
+function avatarHtml(av,name,online,fx){
   const inner=av&&String(av).startsWith('data:')
     ?`<img src="${av}" alt="">`
     :esc(av&&String(av).length<=4?av:(name||'؟').trim().charAt(0));
-  return `<div class="avatar">${inner}${online?'<span class="pres"></span>':''}</div>`;}
+  const cls=AVATAR_FX.includes(fx)?' avfx-'+fx:'';
+  return `<div class="avatar${cls}">${inner}${online?'<span class="pres"></span>':''}</div>`;}
 
 
 /* ---------- اللغة ومفاتيح الدول ---------- */
@@ -776,7 +796,7 @@ async function loadChats(){try{
   const list=d.chats.filter(c=>!q||c.name.toLowerCase().includes(q)||
     (c.user&&(c.user.username||'').includes(q)));
   const render=c=>`<div class="wa-row" onclick="openChat('${c.key}','${esc(c.name).replace(/'/g,'')}')">
-    ${avatarHtml(c.user?c.user.avatar:c.avatar,c.name,c.user&&c.user.online)}
+    ${avatarHtml(c.user?c.user.avatar:c.avatar,c.name,c.user&&c.user.online,c.user&&c.user.avatar_fx)}
     <div class="wa-main">
       <div class="wa-name">${c.pinned?'📌 ':''}${esc(c.name)}</div>
       <div class="wa-last">${c.last
@@ -833,7 +853,7 @@ async function refreshContactsList(){
   const el=$('contactsList');if(!el)return;
   try{const d=await api('/api/users');
     el.innerHTML=d.users.map(u=>`<div class="wa-row" onclick="closePanel();openChat('u${u.id}','${esc(u.name).replace(/'/g,'')}')">
-      ${avatarHtml(u.avatar,u.name,u.online)}
+      ${avatarHtml(u.avatar,u.name,u.online,u.avatar_fx)}
       <div class="wa-main"><div class="wa-name">${esc(u.name)}</div>
       <div class="wa-last">${u.username?'@'+esc(u.username)+' — ':''}${u.online?'متصل الآن':'غير متصل'}</div></div>
       </div>`).join('')||
@@ -979,11 +999,15 @@ async function openSettings(){
   s.innerHTML=`<h3>⚙️ الإعدادات</h3>
     <p class="muted">حسابي: ${esc(u.name)}${u.username?' (@'+esc(u.username)+')':''}
       ${u.phone?' | '+esc(u.phone):''}${u.email?' | '+esc(u.email):''}</p>
-    <div class="set-avatar" id="setAvatarPreview">${avatarHtml(u.avatar,u.name,false)}</div>
+    <div class="set-avatar" id="setAvatarPreview">${avatarHtml(u.avatar,u.name,false,u.avatar_fx)}</div>
     <div class="row"><button class="small ghost" onclick="setAvatar('✦ الحطامي')">✦ شعار الحطامي</button>
     <button class="small ghost" onclick="pickFile('avatar')">🖼️ صورة من المعرض</button></div>
     <div class="stickers">${['🦁','🌙','⭐','🌴','☕','🦅','🌹','⚔️'].map(e=>
       `<button onclick="setAvatar('${e}')">${e}</button>`).join('')}</div>
+    <p class="muted" style="text-align:center;margin:6px 0 2px">✨ حركة صورتك الشخصية (تطلع عندك وعند الناس)</p>
+    <div class="fx-row" id="fxRow">${[['','🚫 بدون حركة'],['shine','✨ لمعة ذهبية'],
+      ['pulse','💓 نبض'],['ring','🔄 إطار يدور'],['wave','🏳️ رفرفة']]
+      .map(([v,t])=>`<button class="small ghost${(u.avatar_fx||'')===v?' fx-on':''}" data-fx="${v}" onclick="setAvatarFx('${v}')">${t}</button>`).join('')}</div>
     <input id="setName" value="${esc(u.name)}" placeholder="الاسم">
     <input id="setUsername" value="${esc(u.username||'')}" placeholder="اسم المستخدم">
     <input id="setPhone" value="${esc(u.phone||'')}" placeholder="رقم الجوال">
@@ -1021,7 +1045,15 @@ async function saveProfile(){
     username:$('setUsername').value,phone:$('setPhone').value,email:$('setEmail').value});
     me={...me,...d.user};$('meName').textContent=me.name;alert('تم الحفظ ✅');openSettings();
   }catch(e){alert(e.message);}}
-function showSetAvatar(a){const el=$('setAvatarPreview');if(el)el.innerHTML=avatarHtml(a,me&&me.name,false);}
+function showSetAvatar(a){const el=$('setAvatarPreview');
+  if(el)el.innerHTML=avatarHtml(a,me&&me.name,false,me&&me.avatar_fx);}
+/* v26: اختيار حركة الصورة — تظهر فوراً في المعاينة وتُحفظ مع الحساب */
+async function setAvatarFx(fx){if(me)me.avatar_fx=fx;showSetAvatar(me&&me.avatar);
+  document.querySelectorAll('#fxRow button').forEach(b=>
+    b.classList.toggle('fx-on',b.dataset.fx===fx));
+  try{const d=await post('/api/profile',{avatar_fx:fx});me={...me,...d.user};
+    showSetAvatar(me.avatar);loadChats();}
+  catch(e){alert(e.message);}}
 async function setAvatar(a){showSetAvatar(a); /* تظهر فوراً قبل الحفظ */
   try{const d=await post('/api/profile',{avatar:a});me={...me,...d.user};
     showSetAvatar(me.avatar);loadChats();}
@@ -1080,7 +1112,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=25');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=26');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1145,7 +1177,7 @@ async function loadUpdates(){try{
   d.statuses.filter(x=>!x.mine).forEach(x=>{others[x.from]=x;});
   $('updatesStatus').innerHTML=
     `<div class="wa-row" onclick="showTab('status')">
-      ${avatarHtml(me.avatar,me.name,false)}
+      ${avatarHtml(me.avatar,me.name,false,me.avatar_fx)}
       <div class="wa-main"><div class="wa-name">حالتي</div>
       <div class="wa-last">${mine.length?mine.length+' حالة — اضغط للإضافة':'اضغط لإضافة حالة'}</div></div>
       <span style="color:#d4af37;font-size:22px">➕</span></div>`+
@@ -1187,7 +1219,7 @@ async function loadCalls(){try{
     ||'<p class="muted">لا مكالمات بعد</p>';
   const d=await api('/api/users');
   $('callUsers').innerHTML=d.users.map(u=>`<div class="wa-row">
-    ${avatarHtml(u.avatar,u.name,u.online)}
+    ${avatarHtml(u.avatar,u.name,u.online,u.avatar_fx)}
     <div class="wa-main"><div class="wa-name">${esc(u.name)}</div>
     <div class="wa-last">${u.online?'متصل الآن':'غير متصل'}</div></div>
     <button class="iconbtn" style="background:none;color:#d4af37;font-size:21px;width:auto;margin:0"
@@ -1364,7 +1396,7 @@ async function openChat(key,name){
   const ci=chatsCache.find(c=>c.key===key)||{};
   $('peerPanel').classList.add('hidden');
   $('chatAvatar').outerHTML=avatarHtml(ci.user?ci.user.avatar:ci.avatar,name,
-    ci.user&&ci.user.online).replace('class="avatar"','class="avatar" id="chatAvatar" data-av="'+esc((ci.user?ci.user.avatar:ci.avatar)||'')+'"');
+    ci.user&&ci.user.online,ci.user&&ci.user.avatar_fx).replace('class="avatar','class="avatar" id="chatAvatar" data-av="'+esc(((ci.user?ci.user.avatar:ci.avatar)||'')+'|'+((ci.user&&ci.user.avatar_fx)||''))+'" data-x="');
   buildChatMenu();bindChatBarPeer();
   await loadMsgs();
   clearInterval(timer);
@@ -1383,7 +1415,7 @@ function peerPanel(html){const p=$('peerPanel');p.innerHTML=html;
 function closePeerPanel(){$('peerPanel').classList.add('hidden');}
 function peerCard(u,note){
   return `<div style="text-align:center">
-    <div style="display:flex;justify-content:center">${avatarHtml(u.avatar,u.name,u.online)}</div>
+    <div style="display:flex;justify-content:center">${avatarHtml(u.avatar,u.name,u.online,u.avatar_fx)}</div>
     <h3 style="margin:8px 0 2px">${esc(u.name||'')}</h3>
     <p class="muted">${u.online?'متصل الآن':(u.last_seen?'آخر ظهور '+timeStr(u.last_seen):'غير متصل')}</p></div>
     <p>👤 اسم المستخدم: <b dir="ltr">${u.username?'@'+esc(u.username):'ما سجّل اسم مستخدم'}</b></p>
@@ -1516,9 +1548,9 @@ async function loadMsgs(){if(!chat)return;
   const d=await api('/api/messages?key='+chat.key+(q?'&q='+encodeURIComponent(q):''));
   if(d.with){chat.peer=d.with; // v20: صورة واسم الطرف الثاني يتحدثان فوراً
     const av=$('chatAvatar');
-    if(av&&av.dataset.av!==(d.with.avatar||'')){av.dataset.av=d.with.avatar||'';
-      av.outerHTML=avatarHtml(d.with.avatar,d.with.name,d.with.online)
-        .replace('class="avatar"','class="avatar" id="chatAvatar" data-av="'+esc(d.with.avatar||'')+'"');}
+    if(av&&av.dataset.av!==((d.with.avatar||'')+'|'+(d.with.avatar_fx||''))){
+      av.outerHTML=avatarHtml(d.with.avatar,d.with.name,d.with.online,d.with.avatar_fx)
+        .replace('class="avatar','class="avatar" id="chatAvatar" data-av="'+esc((d.with.avatar||'')+'|'+(d.with.avatar_fx||''))+'" data-x="');}
     if(d.with.name)$('chatName').textContent=d.with.name;}
   $('chatStatus').textContent=d.typing?'يكتب الآن…':
     d.with?(d.with.online?'متصل الآن':(d.with.last_seen?'آخر ظهور '+timeStr(d.with.last_seen):'غير متصل')):

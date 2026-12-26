@@ -27,8 +27,75 @@ function verifyPassword(pw, stored) {
   return calc.length === orig.length && crypto.timingSafeEqual(calc, orig);
 }
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
-const normPhone = s => String(s || '').replace(/[^\d+]/g, '').replace(/^00/, '+');
 const norm = s => String(s || '').trim().toLowerCase();
+/* v29 مطابقة دخول متسامحة مع صيغة الرقم: كان الرقم الدولي بلا «+»
+   (9665...) يُضاعف مفتاحه في الواجهة، و«+» في آخر الرقم (اتجاه RTL)
+   أو الأرقام العربية (٠٥...) أو صفر بعد مفتاح الدولة (+96605...)
+   أو رقم محلي محفوظ من الإعدادات (05...) كلها تكسر المطابقة رغم
+   صحة كلمة المرور. التطبيع الآن في الخادم نفسه، فلا يعتمد على الواجهة. */
+const latinDigits = s => String(s || '')
+  .replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x660)
+  .replace(/[\u06F0-\u06F9]/g, d => d.charCodeAt(0) - 0x6F0);
+const normUsername = s => norm(latinDigits(s)).replace(/^@+/, '').replace(/\s+/g, '');
+const normEmail = s => norm(latinDigits(s)).replace(/\s+/g, '');
+function isPhoneLike(raw) {
+  const v = latinDigits(raw).trim();
+  return /^[+()\-.\s\d]+$/.test(v) && v.replace(/\D/g, '').length >= 7;
+}
+function normPhone(raw, ccHint) {
+  if (!isPhoneLike(raw)) return '';
+  const v = latinDigits(raw).trim();
+  let d = v.replace(/\D/g, '');
+  const cc = COUNTRY_CODES.includes(String(ccHint || '')) ? String(ccHint) : '966';
+  if (d.startsWith('00')) d = d.slice(2);            // 00966... دولي
+  else if (v.includes('+')) { /* + في أي مكان (أوله أو آخره RTL): دولي كما هو */ }
+  else if (d.startsWith('0')) d = cc + d.replace(/^0+/, ''); // محلي 05...
+  else if (d.length >= 11 && COUNTRY_CODES.some(c =>
+      d.startsWith(c) && d.length - c.length >= 7 && d.length - c.length <= 10))
+    { /* دولي بلا + مثل 9665...: لا يُضاعف مفتاحه */ }
+  else if (d.length <= 10) d = cc + d;               // محلي بلا صفر 5...
+  // إصلاح مفتاح مضاعف محفوظ من قبل (+9669665...) وصفر زائد بعده (+96605...)
+  for (let i = 0; i < 3; i++) {
+    const c = COUNTRY_CODES.filter(x => x !== '1')
+      .sort((a, b) => b.length - a.length).find(x => d.startsWith(x));
+    if (!c) break;
+    if (d.startsWith(c + c)) { d = d.slice(c.length); continue; }
+    if (d.startsWith(c + '0')) { d = c + d.slice(c.length + 1); continue; }
+    break;
+  }
+  return d.length >= 7 && d.length <= 15 ? '+' + d : '';
+}
+/* صيغ الرقم المكافئة: المحلي يُكمل بمفتاح الدولة المختار وبـ966/967
+   (أكثر دولتين عندنا) حتى يطابق المحفوظ دولياً أو محلياً. */
+function phoneVariants(raw, ccHint) {
+  const out = new Set();
+  const main = normPhone(raw, ccHint);
+  if (main) out.add(main);
+  const v = latinDigits(raw).trim();
+  if (!v.includes('+') && !v.replace(/\D/g, '').startsWith('00'))
+    for (const c of ['966', '967']) {
+      const x = normPhone(raw, c); if (x) out.add(x);
+    }
+  return out;
+}
+function phoneMatches(stored, input, ccHint, allowSuffix) {
+  if (!stored || !isPhoneLike(input)) return false;
+  const a = phoneVariants(stored, ccHint), b = phoneVariants(input, ccHint);
+  for (const x of b) if (a.has(x)) return true;
+  // آخر 9 أرقام: يغطي حساباً سُجّل بمفتاح دولة غلط (966 بدل 967 أو العكس).
+  // الرقم ليس سراً وكلمة المرور هي الحماية، والدخول يجرّب كل المرشحين.
+  if (!allowSuffix) return false;
+  const da = latinDigits(stored).replace(/\D/g, '').replace(/^0+/, '');
+  const db = latinDigits(input).replace(/\D/g, '').replace(/^0+/, '');
+  return da.length >= 9 && db.length >= 9 && da.slice(-9) === db.slice(-9);
+}
+/* كلمة المرور كما هي أولاً، ثم بلا مسافات طرفية (لصق/اقتراح لوحة مفاتيح) */
+function verifyPasswordLoose(pw, stored) {
+  const v = String(pw || '');
+  if (verifyPassword(v, stored)) return true;
+  const t = v.trim();
+  return t !== v && verifyPassword(t, stored);
+}
 const now = () => Date.now();
 
 /* ---------------- state ---------------- */
@@ -141,11 +208,15 @@ function claimOfficialAdmin() {
     .sort((x, y) => (+x.created || 0) - (+y.created || 0) || x.id - y.id)[0];
   if (official) { S.admin_id = official.id; save(); }
 }
-function findByIdentifier(id) {
-  return S.users.find(u =>
-    (u.phone && u.phone === normPhone(id)) ||
-    (u.email && u.email === norm(id)) ||
-    (u.username && u.username === norm(id).replace(/^@/, ''))) || null;
+function findAllByIdentifier(id, ccHint, allowSuffix) {
+  const email = normEmail(id), un = normUsername(id);
+  return S.users.filter(u =>
+    phoneMatches(u.phone, id, ccHint, allowSuffix) ||
+    (email && u.email && normEmail(u.email) === email) ||
+    (un && u.username && normUsername(u.username) === un));
+}
+function findByIdentifier(id, ccHint) {
+  return findAllByIdentifier(id, ccHint, false)[0] || null;
 }
 const isBlocked = (a, b) => S.blocks.some(x => x.blocker === a && x.blocked === b);
 /* خصوصية: لا قائمة بكل المسجلين. يظهر فقط من أضفته برقمه/اسم مستخدمه
@@ -156,10 +227,10 @@ const isContact = (a, b) => (S.contacts || []).some(c =>
   c.owner === a && c.contact === b);
 const isKnown = (a, b) => a === b || isContact(a, b) || hasConversation(a, b);
 function exactLookup(q) {
-  const phone = normPhone(q), un = norm(q).replace(/^@/, '');
+  const un = normUsername(q);
   return S.users.find(u =>
-    (phone && u.phone && u.phone === phone) ||
-    (un && u.username && u.username === un)) || null;
+    phoneMatches(u.phone, q, null, false) ||
+    (un && u.username && normUsername(u.username) === un)) || null;
 }
 /* مزامنة جهات اتصال الجوال: الرقم المحفوظ عندك فقط يطابق مسجلاً فيطلع عندك.
    الرقم المحلي (05.../07...) يُكمل بمفتاح دولة صاحب الحساب، والكامل بـ+ أو 00 كما هو. */
@@ -554,9 +625,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && P === '/api/register') {
       const b = await readBody(req);
       const name = String(b.name || '').trim();
-      const phone = normPhone(b.phone) || null;
-      const email = norm(b.email) || null;
-      const username = norm(b.username).replace(/^@/, '') || null;
+      const phone = normPhone(b.phone, b.country) || null;
+      const email = normEmail(b.email) || null;
+      const username = normUsername(b.username) || null;
       const password = String(b.password || '');
       if (!name) return send(res, 400, { error: 'اكتب اسمك' });
       if (!phone && !email && !username)
@@ -566,7 +637,7 @@ const server = http.createServer(async (req, res) => {
       if (S.users.length >= MAX_USERS)
         return send(res, 403, { error: 'اكتمل عدد مستخدمي التجربة (' + MAX_USERS + ')' });
       for (const id of [phone, email, username].filter(Boolean))
-        if (findByIdentifier(id))
+        if (findByIdentifier(id, b.country))
           return send(res, 409, { error: 'هذا الرقم أو البريد أو اسم المستخدم مسجل من قبل، سجّل دخول' });
       const recovery = String(crypto.randomInt(1000000000, 9999999999));
       const user = { id: nextId(), name, phone, email, username,
@@ -578,12 +649,17 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && P === '/api/login') {
       const b = await readBody(req);
-      const user = findByIdentifier(String(b.identifier || ''));
-      if (!user || !verifyPassword(String(b.password || ''), user.pass_hash))
-        return send(res, 401, { error: 'البيانات غلط، تأكد وحاول مرة ثانية' });
+      // v29: جرّب كل حساب يطابق الرقم/المستخدم/البريد بأي صيغة،
+      // وكلمة المرور تحسم أيهم صاحب الحساب. الخطأ واحد دائماً فلا
+      // يُكشف هل الحساب موجود أصلاً.
+      const user = findAllByIdentifier(String(b.identifier || ''), b.country, true)
+        .find(u => verifyPasswordLoose(b.password, u.pass_hash));
+      if (!user)
+        return send(res, 401, { error: 'البيانات غلط: تأكد من الرقم (05... أو +9665...) ' +
+          'أو اسم المستخدم أو البريد، ومن كلمة المرور، وحاول مرة ثانية' });
       if (user.pin_hash) {
         if (!b.pin) return send(res, 200, { need_pin: true });
-        if (!verifyPassword(String(b.pin), user.pin_hash))
+        if (!verifyPasswordLoose(b.pin, user.pin_hash))
           return send(res, 401, { error: 'الرقم السري (التحقق بخطوتين) غلط' });
       }
       return newSession(res, user);
@@ -596,9 +672,10 @@ const server = http.createServer(async (req, res) => {
        رمز الاستعادة الدائم (10 أرقام) الذي ظهر عند إنشاء الحساب. */
     if (req.method === 'POST' && P === '/api/recovery-code') {
       const b = await readBody(req);
-      const user = findByIdentifier(String(b.identifier || ''));
       const proof = (await auth(req, false)) || trustedDeviceUser(req);
-      if (!user || !proof || proof.id !== user.id)
+      const user = proof && findAllByIdentifier(
+        String(b.identifier || ''), b.country, true).find(u => u.id === proof.id);
+      if (!user)
         return send(res, 403, { error: 'الرمز المؤقت يظهر بس على جوال سبق دخول حسابك منه. ' +
           'جرّب من جوالك اللي كنت تدخل منه، أو اكتب رمز الاستعادة (10 أرقام).' });
       const prev = S.pwCodes[user.id];
@@ -613,15 +690,20 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && P === '/api/reset-password') {
       const b = await readBody(req);
-      const user = findByIdentifier(String(b.identifier || ''));
-      const given = String(b.recovery || '').trim();
-      let ok = !!(user && user.recovery_hash && sha(given) === user.recovery_hash);
-      if (!ok && user) { // v28: أو الرمز المؤقت (6 أرقام) إن لم ينتهِ
-        const rec = S.pwCodes[user.id];
-        if (rec && rec.expires >= now() && sha(given) === rec.code) ok = true;
-        else if (rec) { // محاولات محدودة حتى لا يُخمَّن الرمز
+      const given = latinDigits(b.recovery).trim();
+      let user = null, ok = false;
+      for (const cand of findAllByIdentifier(
+          String(b.identifier || ''), b.country, true)) {
+        if (cand.recovery_hash && sha(given) === cand.recovery_hash) {
+          user = cand; ok = true; break;
+        }
+        const rec = S.pwCodes[cand.id]; // v28: أو الرمز المؤقت (6 أرقام)
+        if (rec && rec.expires >= now() && sha(given) === rec.code) {
+          user = cand; ok = true; break;
+        }
+        if (rec) { // محاولات محدودة حتى لا يُخمَّن الرمز
           rec.attempts = (rec.attempts || 0) + 1;
-          if (rec.attempts >= 5 || rec.expires < now()) delete S.pwCodes[user.id];
+          if (rec.attempts >= 5 || rec.expires < now()) delete S.pwCodes[cand.id];
           save();
         }
       }
@@ -723,13 +805,26 @@ const server = http.createServer(async (req, res) => {
     if (P === '/api/profile' && req.method === 'POST') {
       if (b.name) me.name = String(b.name).trim().slice(0, 60);
       if (b.username !== undefined) {
-        const un = norm(b.username).replace(/^@/, '') || null;
-        if (un && S.users.some(u => u.id !== me.id && u.username === un))
+        const un = normUsername(b.username) || null;
+        if (un && S.users.some(u => u.id !== me.id &&
+            normUsername(u.username) === un))
           return send(res, 409, { error: 'اسم المستخدم مستخدم من قبل' });
         me.username = un;
       }
-      if (b.phone !== undefined) me.phone = normPhone(b.phone) || null;
-      if (b.email !== undefined) me.email = norm(b.email) || null;
+      if (b.phone !== undefined) {
+        // v29: يُحفظ الرقم دولياً موحداً، ولا يأخذ رقم حساب ثانٍ
+        const ph = normPhone(b.phone, b.country) || null;
+        if (ph && S.users.some(u => u.id !== me.id &&
+            phoneMatches(u.phone, ph, b.country, false)))
+          return send(res, 409, { error: 'هذا الرقم مسجل لحساب ثانٍ' });
+        me.phone = ph;
+      }
+      if (b.email !== undefined) {
+        const em = normEmail(b.email) || null;
+        if (em && S.users.some(u => u.id !== me.id && normEmail(u.email) === em))
+          return send(res, 409, { error: 'هذا البريد مسجل لحساب ثانٍ' });
+        me.email = em;
+      }
       if (b.avatar !== undefined) me.avatar = String(b.avatar).slice(0, 300000);
       if (b.avatar_fx !== undefined) // v26: حركة الصورة من قائمة ثابتة بس
         me.avatar_fx = ['shine','pulse','ring','wave'].includes(b.avatar_fx) ? b.avatar_fx : '';
@@ -1425,7 +1520,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=28', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=29', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

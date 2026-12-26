@@ -313,12 +313,12 @@
     <div id="regFields" class="hidden">
       <input id="name" placeholder="اسمك">
       <input id="phone" placeholder="رقم الجوال بدون مفتاح الدولة، مثال 5..." inputmode="tel">
-      <input id="email" placeholder="البريد الإلكتروني" inputmode="email">
-      <input id="username" placeholder="اسم المستخدم، مثال yaser">
+      <input id="email" placeholder="البريد الإلكتروني" inputmode="email" autocapitalize="none" autocomplete="email" spellcheck="false">
+      <input id="username" placeholder="اسم المستخدم، مثال yaser" autocapitalize="none" autocomplete="username" spellcheck="false">
       <p class="muted">يكفي واحد من الرقم أو البريد أو اسم المستخدم.</p>
     </div>
-    <input id="identifier" placeholder="رقم الجوال أو البريد أو اسم المستخدم">
-    <div class="eye"><input id="password" type="password" placeholder="كلمة المرور (8 على الأقل)">
+    <input id="identifier" placeholder="رقم الجوال أو البريد أو اسم المستخدم" autocapitalize="none" autocomplete="username" spellcheck="false">
+    <div class="eye"><input id="password" type="password" placeholder="كلمة المرور (8 على الأقل)" autocapitalize="none" autocomplete="current-password" spellcheck="false">
       <button type="button" onclick="togglePw()">👁</button></div>
     <input id="pin" class="hidden" placeholder="الرقم السري (التحقق بخطوتين) 6 أرقام" inputmode="numeric" maxlength="6">
     <p class="err" id="err"></p>
@@ -624,12 +624,30 @@ function buildCountries(){const sel=$('countrySelect');if(!sel)return;
   sel.value=countryCode;}
 function setCountry(code){countryCode=String(code||'966');
   localStorage.setItem('hatami_country',countryCode);}
-// الرقم المحلي + مفتاح الدولة المختار؛ الرقم الكامل بـ+ يبقى كما هو
-function fullPhone(raw,code){let v=String(raw||'').trim().replace(/[\s\-()]/g,'');
-  if(!v)return '';if(v.startsWith('+'))return '+'+v.slice(1).replace(/\D/g,'');
-  if(v.startsWith('00'))return '+'+v.slice(2).replace(/\D/g,'');
-  if(!/^\d+$/.test(v))return String(raw||'').trim();
-  return '+'+(code||countryCode)+v.replace(/^0+/,'');}
+// v29: تطبيع الرقم بأي صيغة يكتبها المستخدم: محلي 05...، دولي
+// +9665... أو 9665... بلا + (لا يُضاعف مفتاحه)، 00966...، «+» في
+// آخر الرقم، أرقام عربية ٠٥...، صفر بعد المفتاح +96605...، مسافات.
+// اسم المستخدم والبريد يرجعان كما هما (الخادم يطبّع حالتهما).
+function latinDigits(v){return String(v||'')
+  .replace(/[\u0660-\u0669]/g,d=>d.charCodeAt(0)-0x660)
+  .replace(/[\u06F0-\u06F9]/g,d=>d.charCodeAt(0)-0x6F0);}
+function fullPhone(raw,code){const t=latinDigits(raw).trim();
+  if(!t)return '';
+  if(!/^[+()\-.\s\d]+$/.test(t))return t; // بريد/اسم مستخدم
+  let d=t.replace(/\D/g,'');const cc=String(code||countryCode||'966');
+  if(d.startsWith('00'))d=d.slice(2);
+  else if(t.includes('+')){/* دولي، + في أي مكان */}
+  else if(d.startsWith('0'))d=cc+d.replace(/^0+/,'');
+  else if(d.length>=11&&COUNTRIES.some(c=>d.startsWith(c[3])&&
+      d.length-c[3].length>=7&&d.length-c[3].length<=10)){/* دولي بلا + */}
+  else if(d.length<=10)d=cc+d;
+  for(let i=0;i<3;i++){const c=COUNTRIES.map(x=>x[3]).filter(x=>x!=='1')
+      .sort((a,b)=>b.length-a.length).find(x=>d.startsWith(x));
+    if(!c)break;
+    if(d.startsWith(c+c)){d=d.slice(c.length);continue;}
+    if(d.startsWith(c+'0')){d=c+d.slice(c.length+1);continue;}
+    break;}
+  return '+'+d;}
 function applyLang(){
   document.documentElement.lang=lang;
   document.documentElement.dir=lang==='en'?'ltr':'rtl';
@@ -668,9 +686,9 @@ function switchMode(){mode=mode==='login'?'register':'login';
   $('switchBtn').textContent=mode==='login'?'عندي حساب جديد؟ إنشاء حساب':'عندي حساب، تسجيل الدخول';applyLang();}
 async function submitAuth(){$('err').textContent='';try{
   const d=mode==='login'
-    ?await post('/api/login',{identifier:fullPhone($('identifier').value),password:$('password').value,pin:$('pin').value||undefined})
+    ?await post('/api/login',{identifier:fullPhone($('identifier').value),country:countryCode,password:$('password').value,pin:$('pin').value||undefined})
     :await post('/api/register',{name:$('name').value,phone:fullPhone($('phone').value),
-        email:$('email').value,username:$('username').value,password:$('password').value});
+        email:$('email').value,username:$('username').value,country:countryCode,password:$('password').value});
   if(d.need_pin){$('pin').classList.remove('hidden');
     $('err').textContent='اكتب الرقم السري (التحقق بخطوتين) واضغط دخول';return;}
   token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;initPush();
@@ -682,13 +700,13 @@ async function resetPassword(){
     $('identifier').value||'');if(!identifier)return;
   let recovery='';
   try{ // v28: رمز مؤقت يظهر هنا بس إذا هذا الجوال سبق دخول الحساب منه
-    const d=await post('/api/recovery-code',{identifier:fullPhone(identifier)});
+    const d=await post('/api/recovery-code',{identifier:fullPhone(identifier),country:countryCode});
     recovery=prompt('رمزك المؤقت: '+d.code+'\nاكتبه هنا (صالح 10 دقائق ومرة واحدة، لا ترسله لأحد)')||'';
   }catch(e){ // جهاز جديد/غريب: لا رمز مؤقت، يبقى رمز الاستعادة الدائم
     recovery=prompt(e.message+'\n\nرمز الاستعادة (10 أرقام)')||'';}
   if(!recovery)return;
   const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
-  try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),recovery,password});
+  try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),country:countryCode,recovery,password});
     token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');syncPhoneContacts(false);
     alert('تم تغيير كلمة المرور ✅'+(d.recovery_code?
       '\nرمز الاستعادة الجديد: '+d.recovery_code+'\nاحفظه عندك، والقديم بطل. لا ترسله لأحد.':''));}
@@ -1065,7 +1083,7 @@ async function openSettings(){
   s.scrollIntoView({behavior:'auto',block:'start'});}
 async function saveProfile(){
   try{const d=await post('/api/profile',{name:$('setName').value,
-    username:$('setUsername').value,phone:$('setPhone').value,email:$('setEmail').value});
+    username:$('setUsername').value,phone:fullPhone($('setPhone').value),country:countryCode,email:$('setEmail').value});
     me={...me,...d.user};$('meName').textContent=me.name;alert('تم الحفظ ✅');openSettings();
   }catch(e){alert(e.message);}}
 function showSetAvatar(a){const el=$('setAvatarPreview');
@@ -1135,7 +1153,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=28');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=29');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);

@@ -324,7 +324,7 @@
     <p class="err" id="err"></p>
     <button id="mainBtn" onclick="submitAuth()">دخول</button>
     <button class="ghost" onclick="switchMode()" id="switchBtn">عندي حساب جديد؟ إنشاء حساب</button>
-    <button class="ghost" id="resetBtn" onclick="resetPassword()">نسيت كلمة المرور؟ رمز الاستعادة</button>
+    <button class="ghost" id="resetBtn" onclick="resetPassword()">نسيت كلمة المرور؟ رمز مؤقت / الاستعادة</button>
   </section>
 
   <section id="home" class="hidden">
@@ -678,12 +678,21 @@ async function submitAuth(){$('err').textContent='';try{
   showTab('chats');syncPhoneContacts(false);registerFcm();
 }catch(e){$('err').textContent=e.message;}}
 async function resetPassword(){
-  const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم');if(!identifier)return;
-  const recovery=prompt('رمز الاستعادة (10 أرقام)');if(!recovery)return;
+  const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم',
+    $('identifier').value||'');if(!identifier)return;
+  let recovery='';
+  try{ // v28: رمز مؤقت يظهر هنا بس إذا هذا الجوال سبق دخول الحساب منه
+    const d=await post('/api/recovery-code',{identifier:fullPhone(identifier)});
+    recovery=prompt('رمزك المؤقت: '+d.code+'\nاكتبه هنا (صالح 10 دقائق ومرة واحدة، لا ترسله لأحد)')||'';
+  }catch(e){ // جهاز جديد/غريب: لا رمز مؤقت، يبقى رمز الاستعادة الدائم
+    recovery=prompt(e.message+'\n\nرمز الاستعادة (10 أرقام)')||'';}
+  if(!recovery)return;
   const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
   try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),recovery,password});
     token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');syncPhoneContacts(false);
-    alert('تم تغيير كلمة المرور ✅');}catch(e){alert(e.message);}}
+    alert('تم تغيير كلمة المرور ✅'+(d.recovery_code?
+      '\nرمز الاستعادة الجديد: '+d.recovery_code+'\nاحفظه عندك، والقديم بطل. لا ترسله لأحد.':''));}
+  catch(e){alert(e.message);}}
 function logout(){try{if(window.HatamiAndroid&&HatamiAndroid.unregisterFcm)HatamiAndroid.unregisterFcm();}catch(e){}
   token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
   presenceOffline();clearInterval(presenceTimer);presenceTimer=null;
@@ -1126,7 +1135,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=27');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=28');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);

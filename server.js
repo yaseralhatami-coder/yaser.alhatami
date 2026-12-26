@@ -35,7 +35,7 @@ const now = () => Date.now();
 function emptyState() {
   return { seq: 1, users: [], sessions: [], messages: [], groups: [],
     statuses: [], shorts: [], blocks: [], follows: [], saved: [],
-    chatState: {}, typing: [], pwCodes: {}, events: [], pushSubs: [], fcmTokens: [], vapid: null,
+    chatState: {}, typing: [], pwCodes: {}, trustedDevices: [], events: [], pushSubs: [], fcmTokens: [], vapid: null,
     contacts: [], admin_id: 0 };
 }
 let S = emptyState();
@@ -263,9 +263,22 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-function cookieToken(req) {
-  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)hatami_session=([^;]+)/);
+function cookieValue(req, name) {
+  const m = String(req.headers.cookie || '').match(
+    new RegExp('(?:^|;\\s*)' + name + '=([^;]+)'));
   return m ? decodeURIComponent(m[1]) : '';
+}
+const cookieToken = req => cookieValue(req, 'hatami_session');
+/* v28: جهاز موثوق = جوال/متصفح سبق تسجيل دخول هذا الحساب منه.
+   كوكي عشوائي طويل العمر يُحفظ تجزئته فقط؛ به وحده (أو بجلسة قائمة)
+   يظهر رمز الاستعادة المؤقت من شاشة الدخول، فلا يقدر غريب يعرف رقمك
+   أو اسم مستخدمك أن يطلب رمزاً لحسابك من جهازه. */
+function trustedDeviceUser(req) {
+  const t = cookieValue(req, 'hatami_device');
+  if (!t) return null;
+  const d = (S.trustedDevices || []).find(x => x.token_hash === sha(t));
+  if (!d || d.expires < now()) return null;
+  return userById(d.user_id);
 }
 async function auth(req, touch = true) {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || cookieToken(req);
@@ -280,10 +293,22 @@ async function auth(req, touch = true) {
 function newSession(res, user, extra) {
   const token = crypto.randomBytes(32).toString('hex');
   S.sessions.push({ token_hash: sha(token), user_id: user.id, created: now() });
+  // v28: كل دخول ناجح يوثّق هذا الجهاز لاستعادة مؤقتة لاحقاً من شاشة الدخول
+  const device = crypto.randomBytes(32).toString('hex');
+  S.trustedDevices = (S.trustedDevices || [])
+    .filter(d => d.expires > now());
+  S.trustedDevices.push({ token_hash: sha(device), user_id: user.id,
+    created: now(), expires: now() + 180 * 86400000 });
+  const mine = S.trustedDevices.filter(d => d.user_id === user.id);
+  if (mine.length > 5) { // آخر 5 أجهزة فقط لكل حساب
+    const drop = new Set(mine.slice(0, mine.length - 5).map(d => d.token_hash));
+    S.trustedDevices = S.trustedDevices.filter(d => !drop.has(d.token_hash));
+  }
   save();
   // كوكي جلسة تقرأه خدمة الإشعارات في التطبيق المثبت (CookieManager)
-  res.setHeader('Set-Cookie', 'hatami_session=' + token +
-    '; Path=/; Max-Age=31536000; Secure; SameSite=Lax');
+  res.setHeader('Set-Cookie', [
+    'hatami_session=' + token + '; Path=/; Max-Age=31536000; Secure; SameSite=Lax',
+    'hatami_device=' + device + '; Path=/; Max-Age=15552000; Secure; SameSite=Lax']);
   send(res, 200, { token, user: publicUser(user, user.id), ...(extra || {}) });
 }
 
@@ -563,18 +588,55 @@ const server = http.createServer(async (req, res) => {
       }
       return newSession(res, user);
     }
+    /* v28: رمز استعادة مؤقت من شاشة الدخول (6 أرقام، 10 دقائق، مرة واحدة).
+       يظهر داخل التطبيق فقط على جهاز سبق دخول هذا الحساب منه (جهاز موثوق
+       أو جلسة قائمة في الكوكي) — من جهاز غريب لا يظهر أبداً، والرد واحد
+       سواء وُجد الحساب أم لا حتى لا يُكشف وجوده. بلا SMS/بريد حقيقي لا
+       توجد طريقة آمنة لإظهاره لجهاز لم يدخل الحساب من قبل؛ عندها يبقى
+       رمز الاستعادة الدائم (10 أرقام) الذي ظهر عند إنشاء الحساب. */
+    if (req.method === 'POST' && P === '/api/recovery-code') {
+      const b = await readBody(req);
+      const user = findByIdentifier(String(b.identifier || ''));
+      const proof = (await auth(req, false)) || trustedDeviceUser(req);
+      if (!user || !proof || proof.id !== user.id)
+        return send(res, 403, { error: 'الرمز المؤقت يظهر بس على جوال سبق دخول حسابك منه. ' +
+          'جرّب من جوالك اللي كنت تدخل منه، أو اكتب رمز الاستعادة (10 أرقام).' });
+      const prev = S.pwCodes[user.id];
+      if (prev && prev.issued && now() - prev.issued < 60000)
+        return send(res, 429, { error: 'انتظر دقيقة ثم اطلب رمزاً جديداً' });
+      const code = String(crypto.randomInt(100000, 999999));
+      S.pwCodes[user.id] = { code: sha(code), expires: now() + 10 * 60000,
+        issued: now(), attempts: 0, via: 'recovery' };
+      save();
+      return send(res, 200, { code, expires_minutes: 10,
+        note: 'رمز مؤقت يظهر على جهازك الموثوق بس، صالح 10 دقائق ومرة واحدة. لا ترسله لأحد.' });
+    }
     if (req.method === 'POST' && P === '/api/reset-password') {
       const b = await readBody(req);
       const user = findByIdentifier(String(b.identifier || ''));
-      if (!user || !user.recovery_hash || sha(String(b.recovery || '').trim()) !== user.recovery_hash)
-        return send(res, 401, { error: 'رمز الاستعادة غلط' });
+      const given = String(b.recovery || '').trim();
+      let ok = !!(user && user.recovery_hash && sha(given) === user.recovery_hash);
+      if (!ok && user) { // v28: أو الرمز المؤقت (6 أرقام) إن لم ينتهِ
+        const rec = S.pwCodes[user.id];
+        if (rec && rec.expires >= now() && sha(given) === rec.code) ok = true;
+        else if (rec) { // محاولات محدودة حتى لا يُخمَّن الرمز
+          rec.attempts = (rec.attempts || 0) + 1;
+          if (rec.attempts >= 5 || rec.expires < now()) delete S.pwCodes[user.id];
+          save();
+        }
+      }
+      if (!ok) return send(res, 401, { error: 'الرمز غلط أو انتهى، اطلب رمزاً مؤقتاً جديداً أو اكتب رمز الاستعادة (10 أرقام)' });
       if (String(b.password || '').length < 8)
         return send(res, 400, { error: 'كلمة المرور 8 على الأقل' });
       user.pass_hash = hashPassword(String(b.password));
       user.pin_hash = ''; // الاستعادة تطفئ التحقق بخطوتين
+      delete S.pwCodes[user.id]; // الرمز المؤقت مرة واحدة بس
       S.sessions = S.sessions.filter(s => s.user_id !== user.id);
+      // رمز استعادة دائم جديد يظهر مرة واحدة، والقديم يبطل
+      const recovery = String(crypto.randomInt(1000000000, 9999999999));
+      user.recovery_hash = sha(recovery);
       save();
-      return newSession(res, user);
+      return newSession(res, user, { recovery_code: recovery });
     }
 
     /* ---------- فحص إشعارات التطبيق المثبت (APK) ----------
@@ -1363,7 +1425,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=27', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=28', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

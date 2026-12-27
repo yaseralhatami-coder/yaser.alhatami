@@ -643,10 +643,11 @@ function pushForMessage(me, key, m) {
     { type: 'message', key });
 }
 
-/* ---------------- v31 شغل الخياطة (مشغل الحطامي) ----------------
+/* ---------------- v32 شغل الخياطة (مشغل الحطامي) ----------------
    المحل = مدير الدردشة نفسه (adminId) يدخل من تطبيق المشغل بحساب
-   الدردشة، يضيف خياطاً فيطلع له رقم خاص 8 أرقام (يُحفظ تجزئته فقط
-   ويظهر مرة واحدة)، ويسلّم قطعة برقم واسم لخياط. الخياط يدخل برقمه
+   الدردشة، يضيف خياطاً فيطلع له رقم خاص 8 أرقام ويظهر للمدير وحده
+   في خانة الخياطين مع الاسم (v32 بطلب ياسر؛ خياطو v31 القدامى بلا رقم
+   ظاهر حتى يجدد المدير رقمهم)، ويسلّم قطعة برقم واسم لخياط. الخياط يدخل برقمه
    الخاص فيشوف قطعه وحده (لا عمل المحل ولا الدخل ولا قطع غيره)
    ويضغط «جاهز» فيظهر عند المحل تنبيه وإشعار. تطبيق المشغل من أصل
    آخر (appassets) فيحتاج CORS لمسارات الشغل والدخول فقط. */
@@ -936,7 +937,7 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    /* ---------- v31 شغل الخياطة: المحل والخياط ---------- */
+    /* ---------- v32 شغل الخياطة: المحل والخياط ---------- */
     if (P.startsWith('/api/work/')) {
       const W = workState();
       const wb = req.method === 'POST' ? await readBody(req) : {};
@@ -998,7 +999,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 403, { error: 'شغل الخياطة لصاحب المحل فقط' });
       if (P === '/api/work/tailors' && req.method === 'GET') {
         const tailors = W.tailors.map(t => ({ id: t.id, name: t.name,
-          created: t.created, disabled: !!t.disabled,
+          code: t.code || '', created: t.created, disabled: !!t.disabled,
           working: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'working').length,
           ready: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'ready').length }));
         return send(res, 200, { tailors });
@@ -1007,7 +1008,7 @@ const server = http.createServer(async (req, res) => {
         const name = String(wb.name || '').trim().slice(0, 60);
         if (!name) return send(res, 400, { error: 'اكتب اسم الخياط' });
         const code = newTailorCode();
-        const tailor = { id: nextId(), name, code_hash: sha(code),
+        const tailor = { id: nextId(), name, code, code_hash: sha(code),
           created: now(), disabled: 0 };
         W.tailors.push(tailor); save();
         return send(res, 200, { tailor: { id: tailor.id, name }, code });
@@ -1016,7 +1017,7 @@ const server = http.createServer(async (req, res) => {
         const tailor = workTailorById(wb.id);
         if (!tailor) return send(res, 404, { error: 'الخياط غير موجود' });
         const code = newTailorCode();
-        tailor.code_hash = sha(code); tailor.disabled = 0;
+        tailor.code = code; tailor.code_hash = sha(code); tailor.disabled = 0;
         W.sessions = W.sessions.filter(x => x.tailor_id !== tailor.id);
         save();
         return send(res, 200, { tailor: { id: tailor.id, name: tailor.name }, code });
@@ -1818,7 +1819,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=31', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=32', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

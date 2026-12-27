@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -324,7 +324,7 @@
     <p class="err" id="err"></p>
     <button id="mainBtn" onclick="submitAuth()">دخول</button>
     <button class="ghost" onclick="switchMode()" id="switchBtn">عندي حساب جديد؟ إنشاء حساب</button>
-    <button class="ghost" id="resetBtn" onclick="resetPassword()">نسيت كلمة المرور؟ رمز مؤقت / الاستعادة</button>
+    <button class="ghost" id="resetBtn" onclick="resetPassword()">نسيت كلمة المرور؟ رمز بالبريد / مؤقت / الاستعادة</button>
   </section>
 
   <section id="home" class="hidden">
@@ -572,7 +572,7 @@ const I18N={
 'تسجيل الدخول':'Log in','إنشاء حساب':'Create account','دخول':'Log in',
 'إنشاء حسابي':'Create my account','عندي حساب جديد؟ إنشاء حساب':'New here? Create account',
 'عندي حساب، تسجيل الدخول':'I have an account, log in',
-'نسيت كلمة المرور؟ رمز الاستعادة':'Forgot password? Recovery code',
+'نسيت كلمة المرور؟ رمز بالبريد / مؤقت / الاستعادة':'Forgot password? Email / temporary / recovery code',
 '🌐 اللغة':'🌐 Language','📞 مفتاح الدولة':'📞 Country code',
 'اسمك':'Your name','رقم الجوال بدون مفتاح الدولة، مثال 5...':'Mobile number without country code, e.g. 5...',
 'البريد الإلكتروني':'Email','اسم المستخدم، مثال yaser':'Username, e.g. yaser',
@@ -698,18 +698,29 @@ async function submitAuth(){$('err').textContent='';try{
 async function resetPassword(){
   const identifier=prompt('رقم الجوال أو البريد أو اسم المستخدم',
     $('identifier').value||'');if(!identifier)return;
-  let recovery='';
-  try{ // v28: رمز مؤقت يظهر هنا بس إذا هذا الجوال سبق دخول الحساب منه
-    const d=await post('/api/recovery-code',{identifier:fullPhone(identifier),country:countryCode});
-    recovery=prompt('رمزك المؤقت: '+d.code+'\nاكتبه هنا (صالح 10 دقائق ومرة واحدة، لا ترسله لأحد)')||'';
-  }catch(e){ // جهاز جديد/غريب: لا رمز مؤقت، يبقى رمز الاستعادة الدائم
-    recovery=prompt(e.message+'\n\nرمز الاستعادة (10 أرقام)')||'';}
+  // v30: اطلب رمز البريد أولاً (يروح لبريد الحساب المحفوظ فقط إذا وُجد
+  // وكانت خدمة البريد مضبوطة؛ الرد عام فلا يكشف وجود حساب أو بريد).
+  let mailNote='';
+  try{const d=await post('/api/forgot-password',
+      {identifier:fullPhone(identifier),country:countryCode});
+    mailNote=d.message||'';}catch(e){}
+  // v28: ورمز مؤقت يظهر هنا بس إذا هذا الجوال سبق دخول الحساب منه،
+  // فيبقى شغال حتى لو البريد مو مضبوط أو الحساب ما فيه بريد محفوظ.
+  let trusted='';
+  try{const d=await post('/api/recovery-code',
+      {identifier:fullPhone(identifier),country:countryCode});
+    trusted=d.code||'';}catch(e){}
+  const recovery=prompt((mailNote?mailNote+'\n\n':'')+
+    'اكتب رمز البريد (6 أرقام) إذا وصلك، أو رمز الاستعادة الدائم (10 أرقام).'+
+    (trusted?'\nأو رمز هذا الجوال الموثوق: '+trusted+
+      ' (صالح 10 دقائق ومرة واحدة، لا ترسله لأحد)':''))||'';
   if(!recovery)return;
   const password=prompt('كلمة المرور الجديدة (8 على الأقل)');if(!password)return;
   try{const d=await post('/api/reset-password',{identifier:fullPhone(identifier),country:countryCode,recovery,password});
-    token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;showTab('chats');syncPhoneContacts(false);
+    token=d.token;localStorage.setItem('hatami_token',token);syncCookie();me=d.user;initPush();
     alert('تم تغيير كلمة المرور ✅'+(d.recovery_code?
-      '\nرمز الاستعادة الجديد: '+d.recovery_code+'\nاحفظه عندك، والقديم بطل. لا ترسله لأحد.':''));}
+      '\nرمز الاستعادة الجديد: '+d.recovery_code+'\nاحفظه عندك، والقديم بطل. لا ترسله لأحد.':''));
+    showTab('chats');syncPhoneContacts(false);registerFcm();}
   catch(e){alert(e.message);}}
 function logout(){try{if(window.HatamiAndroid&&HatamiAndroid.unregisterFcm)HatamiAndroid.unregisterFcm();}catch(e){}
   token='';me=null;chat=null;localStorage.removeItem('hatami_token');syncCookie();
@@ -1153,7 +1164,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=29');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=31');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);

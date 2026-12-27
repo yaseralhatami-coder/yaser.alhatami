@@ -102,8 +102,9 @@ const now = () => Date.now();
 function emptyState() {
   return { seq: 1, users: [], sessions: [], messages: [], groups: [],
     statuses: [], shorts: [], blocks: [], follows: [], saved: [],
-    chatState: {}, typing: [], pwCodes: {}, trustedDevices: [], events: [], pushSubs: [], fcmTokens: [], vapid: null,
-    contacts: [], admin_id: 0 };
+    chatState: {}, typing: [], pwCodes: {}, emailPwCodes: {}, trustedDevices: [], events: [], pushSubs: [], fcmTokens: [], vapid: null,
+    contacts: [], admin_id: 0,
+    work: { tailors: [], pieces: [], sessions: [] } };
 }
 let S = emptyState();
 let pool = null, storageKind = 'file', saveTimer = null, saving = Promise.resolve();
@@ -351,6 +352,64 @@ function trustedDeviceUser(req) {
   if (!d || d.expires < now()) return null;
   return userById(d.user_id);
 }
+/* v30: استعادة كلمة المرور بالبريد عبر Brevo (Transactional API).
+   الضبط من متغيرات بيئة Render فقط: BREVO_API_KEY وBREVO_SENDER_EMAIL
+   (وBREVO_SENDER_NAME اختياري). المفتاح لا يوجد في الكود ولا GitHub ولا
+   الواجهة، ولا يُرسل إلا في ترويسة api-key لطلب Brevo نفسه. بدون ضبطهما
+   لا يُرسل أي بريد ويبقى مسار الجهاز الموثوق/الرمز الدائم كما هو. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function brevoConfig() {
+  const key = String(process.env.BREVO_API_KEY || '').trim();
+  const senderEmail = normEmail(process.env.BREVO_SENDER_EMAIL || '');
+  const senderName = String(process.env.BREVO_SENDER_NAME || '').trim()
+    .slice(0, 80) || 'دردشة الحطامي';
+  return key && EMAIL_RE.test(senderEmail)
+    ? { key, senderEmail, senderName } : null;
+}
+async function sendBrevoResetCode(toEmail, code) {
+  const cfg = brevoConfig();
+  if (!cfg) return false;
+  const text = 'رمز استعادة كلمة المرور في دردشة الحطامي: ' + code +
+    '\nالرمز صالح 10 دقائق ويُستخدم مرة واحدة.\n' +
+    'إذا ما طلبت الاستعادة، تجاهل هذه الرسالة. لا ترسل الرمز لأحد.';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'api-key': cfg.key, 'Content-Type': 'application/json',
+        Accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { name: cfg.senderName, email: cfg.senderEmail },
+        to: [{ email: toEmail }],
+        subject: 'رمز استعادة كلمة المرور — دردشة الحطامي',
+        textContent: text,
+        htmlContent: '<div dir="rtl" style="font-family:sans-serif">' +
+          '<p>رمز استعادة كلمة المرور في دردشة الحطامي:</p>' +
+          '<p style="font-size:32px;font-weight:bold;letter-spacing:4px">' +
+          code + '</p><p>الرمز صالح 10 دقائق ويُستخدم مرة واحدة. ' +
+          'إذا ما طلبت الاستعادة، تجاهل هذه الرسالة. لا ترسل الرمز لأحد.</p></div>' }) });
+    if (!r.ok) console.error('brevo send failed, status', r.status);
+    return !!r.ok;
+  } catch (e) {
+    console.error('brevo send failed:', e && e.name || 'error');
+    return false;
+  } finally { clearTimeout(timer); }
+}
+/* حد طلبات نسيت كلمة المرور من نفس العنوان (في الذاكرة): 10 في الساعة،
+   والرد العام واحد سواء تجاوز الحد أم لا فلا يُكشف شيء. */
+const forgotHits = new Map();
+function forgotRateOk(req) {
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    (req.socket && req.socket.remoteAddress) || 'unknown';
+  const t = now(), hits = (forgotHits.get(ip) || []).filter(x => t - x < 3600000);
+  if (hits.length >= 10) { forgotHits.set(ip, hits); return false; }
+  hits.push(t); forgotHits.set(ip, hits);
+  if (forgotHits.size > 1000)
+    for (const [k, v] of forgotHits)
+      if (!v.some(x => t - x < 3600000)) forgotHits.delete(k);
+  return true;
+}
 async function auth(req, touch = true) {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || cookieToken(req);
   if (!t) return null;
@@ -583,6 +642,59 @@ function pushForMessage(me, key, m) {
   pushNotify(ids, title, kindLabel(m).slice(0, 120), 'msg-' + key, false,
     { type: 'message', key });
 }
+
+/* ---------------- v31 شغل الخياطة (مشغل الحطامي) ----------------
+   المحل = مدير الدردشة نفسه (adminId) يدخل من تطبيق المشغل بحساب
+   الدردشة، يضيف خياطاً فيطلع له رقم خاص 8 أرقام (يُحفظ تجزئته فقط
+   ويظهر مرة واحدة)، ويسلّم قطعة برقم واسم لخياط. الخياط يدخل برقمه
+   الخاص فيشوف قطعه وحده (لا عمل المحل ولا الدخل ولا قطع غيره)
+   ويضغط «جاهز» فيظهر عند المحل تنبيه وإشعار. تطبيق المشغل من أصل
+   آخر (appassets) فيحتاج CORS لمسارات الشغل والدخول فقط. */
+function workState() {
+  if (!S.work || typeof S.work !== 'object')
+    S.work = { tailors: [], pieces: [], sessions: [] };
+  S.work.tailors = S.work.tailors || [];
+  S.work.pieces = S.work.pieces || [];
+  S.work.sessions = S.work.sessions || [];
+  return S.work;
+}
+const workTailorById = id => workState().tailors.find(t => t.id === +id) || null;
+function newTailorCode() {
+  for (let i = 0; i < 50; i++) {
+    const code = String(crypto.randomInt(10000000, 99999999));
+    if (!workState().tailors.some(t => t.code_hash === sha(code))) return code;
+  }
+  return String(crypto.randomInt(10000000, 99999999));
+}
+function tailorFromToken(req) {
+  const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!t) return null;
+  const sess = workState().sessions.find(x => x.token_hash === sha(t));
+  if (!sess) return null;
+  const tailor = workTailorById(sess.tailor_id);
+  return tailor && !tailor.disabled ? tailor : null;
+}
+function pubPiece(p, withTailor) {
+  const t = workTailorById(p.tailor_id);
+  return { id: p.id, num: p.num, name: p.name, status: p.status,
+    created: p.created, ready_at: p.ready_at || 0,
+    received_at: p.received_at || 0,
+    ...(withTailor ? { tailor_id: p.tailor_id,
+      tailor_name: t ? t.name : '' } : {}) };
+}
+const workLoginHits = new Map();
+function workLoginRateOk(req) {
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+    (req.socket && req.socket.remoteAddress) || 'unknown';
+  const t = now(), hits = (workLoginHits.get(ip) || []).filter(x => t - x < 3600000);
+  if (hits.length >= 20) { workLoginHits.set(ip, hits); return false; }
+  hits.push(t); workLoginHits.set(ip, hits);
+  if (workLoginHits.size > 1000)
+    for (const [k, v] of workLoginHits)
+      if (!v.some(x => t - x < 3600000)) workLoginHits.delete(k);
+  return true;
+}
+
 const SW_JS = `
 self.addEventListener('push', e => {
   let d = { title: 'دردشة الحطامي', body: 'عندك جديد', tag: 'alhatami', url: '/' };
@@ -613,10 +725,19 @@ const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
 const calls = new Map(), signals = [];
 let signalSeq = 0;
 
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const P = url.pathname;
   try {
+
+    /* v31: تطبيق المشغل (أصل appassets) ينادي الدخول ومسارات الشغل */
+    if (P === '/api/login' || P.startsWith('/api/work/')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    }
     if (P === '/api/health')
       return send(res, 200, { ok: true, storage: storageKind, users: S.users.length,
         fcm_configured: fcmConfigured() });
@@ -688,6 +809,44 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { code, expires_minutes: 10,
         note: 'رمز مؤقت يظهر على جهازك الموثوق بس، صالح 10 دقائق ومرة واحدة. لا ترسله لأحد.' });
     }
+    /* v30: طلب رمز الاستعادة بالبريد. الرد العام واحد دائماً (200) سواء
+       وُجد الحساب أم لا، وفيه بريد محفوظ أم لا، وBrevo مضبوط أم لا،
+       فلا يُكشف وجود حساب ولا بريده ولا الرمز. الرمز (6 أرقام، 10 دقائق،
+       مرة واحدة، 5 محاولات) يروح لبريد الحساب المحفوظ فقط، ويُحفظ
+       تجزئته فقط في emailPwCodes. إعادة الإرسال بعد دقيقة، وبحد
+       5 رسائل للحساب في الساعة. */
+    if (req.method === 'POST' && P === '/api/forgot-password') {
+      const b = await readBody(req);
+      const generic = { ok: true, message: 'إذا كان الحساب موجوداً وفيه ' +
+        'بريد محفوظ، بيوصلك رمز من 6 أرقام على بريدك المحفوظ خلال دقائق. ' +
+        'شيّك البريد والرسائل غير المرغوبة؛ الرمز صالح 10 دقائق.' };
+      try {
+        const user = forgotRateOk(req) && brevoConfig() &&
+          findAllByIdentifier(String(b.identifier || ''), b.country, true)
+            .find(u => u.email && EMAIL_RE.test(normEmail(u.email)));
+        if (user) {
+          S.emailPwCodes = S.emailPwCodes || {};
+          const prev = S.emailPwCodes[user.id];
+          const inWindow = prev && prev.send_window &&
+            now() - prev.send_window < 3600000;
+          const cooled = !prev || !prev.issued || now() - prev.issued >= 60000;
+          const underCap = !inWindow || (prev.send_count || 0) < 5;
+          if (cooled && underCap) {
+            const code = String(crypto.randomInt(100000, 1000000));
+            S.emailPwCodes[user.id] = { code: sha(code),
+              expires: now() + 10 * 60000, issued: now(), attempts: 0,
+              via: 'email', send_window: inWindow ? prev.send_window : now(),
+              send_count: (inWindow ? (prev.send_count || 0) : 0) + 1 };
+            save();
+            const sent = await sendBrevoResetCode(normEmail(user.email), code);
+            if (!sent) { // ما وصل بريد: أبطل الرمز حتى لا يُخمَّن
+              delete S.emailPwCodes[user.id]; save();
+            }
+          }
+        }
+      } catch (e) { console.error('forgot-password', e && e.name || 'error'); }
+      return send(res, 200, generic);
+    }
     if (req.method === 'POST' && P === '/api/reset-password') {
       const b = await readBody(req);
       const given = latinDigits(b.recovery).trim();
@@ -697,13 +856,18 @@ const server = http.createServer(async (req, res) => {
         if (cand.recovery_hash && sha(given) === cand.recovery_hash) {
           user = cand; ok = true; break;
         }
-        const rec = S.pwCodes[cand.id]; // v28: أو الرمز المؤقت (6 أرقام)
-        if (rec && rec.expires >= now() && sha(given) === rec.code) {
+        // v28 رمز الجهاز الموثوق، وv30 رمز البريد: كل واحد 6 أرقام
+        // و10 دقائق ومرة واحدة و5 محاولات، ويُحفظ تجزئته فقط.
+        const recs = [[S.pwCodes, S.pwCodes[cand.id]],
+          [S.emailPwCodes || {}, (S.emailPwCodes || {})[cand.id]]]
+          .filter(([, rec]) => rec);
+        if (recs.some(([, rec]) =>
+            rec.expires >= now() && sha(given) === rec.code)) {
           user = cand; ok = true; break;
         }
-        if (rec) { // محاولات محدودة حتى لا يُخمَّن الرمز
+        for (const [map, rec] of recs) { // محاولات محدودة حتى لا يُخمَّن
           rec.attempts = (rec.attempts || 0) + 1;
-          if (rec.attempts >= 5 || rec.expires < now()) delete S.pwCodes[cand.id];
+          if (rec.attempts >= 5 || rec.expires < now()) delete map[cand.id];
           save();
         }
       }
@@ -713,6 +877,7 @@ const server = http.createServer(async (req, res) => {
       user.pass_hash = hashPassword(String(b.password));
       user.pin_hash = ''; // الاستعادة تطفئ التحقق بخطوتين
       delete S.pwCodes[user.id]; // الرمز المؤقت مرة واحدة بس
+      if (S.emailPwCodes) delete S.emailPwCodes[user.id]; // ورمز البريد كذلك
       S.sessions = S.sessions.filter(s => s.user_id !== user.id);
       // رمز استعادة دائم جديد يظهر مرة واحدة، والقديم يبطل
       const recovery = String(crypto.randomInt(1000000000, 9999999999));
@@ -720,6 +885,7 @@ const server = http.createServer(async (req, res) => {
       save();
       return newSession(res, user, { recovery_code: recovery });
     }
+
 
     /* ---------- فحص إشعارات التطبيق المثبت (APK) ----------
        خدمة أندرويد الأمامية تفحص كل ثوانٍ بكوكي الجلسة، فتصل الرسالة
@@ -767,6 +933,137 @@ const server = http.createServer(async (req, res) => {
         latest: last ? { id: last.id, title,
           body: kindLabel(last).slice(0, 120), created: last.created, key } : null,
         incoming_call: incoming, server_time: t });
+    }
+
+
+    /* ---------- v31 شغل الخياطة: المحل والخياط ---------- */
+    if (P.startsWith('/api/work/')) {
+      const W = workState();
+      const wb = req.method === 'POST' ? await readBody(req) : {};
+      // دخول الخياط برقمه الخاص (8 أرقام من ياسر)
+      if (req.method === 'POST' && P === '/api/work/tailor-login') {
+        if (!workLoginRateOk(req))
+          return send(res, 429, { error: 'محاولات كثيرة، انتظر شوي وحاول مرة ثانية' });
+        const code = latinDigits(wb.code).replace(/\D/g, '');
+        const tailor = /^\d{8}$/.test(code)
+          ? W.tailors.find(t => !t.disabled && t.code_hash === sha(code)) : null;
+        if (!tailor)
+          return send(res, 401, { error: 'الرقم غلط، تأكد من رقمك الخاص وحاول مرة ثانية' });
+        const token = crypto.randomBytes(32).toString('hex');
+        W.sessions.push({ token_hash: sha(token), tailor_id: tailor.id, created: now() });
+        const mine = W.sessions.filter(x => x.tailor_id === tailor.id);
+        if (mine.length > 5) {
+          const drop = new Set(mine.slice(0, mine.length - 5).map(x => x.token_hash));
+          W.sessions = W.sessions.filter(x => !drop.has(x.token_hash));
+        }
+        save();
+        return send(res, 200, { token, tailor: { id: tailor.id, name: tailor.name } });
+      }
+      // مسارات الخياط: قطعه وحده
+      if (P === '/api/work/my-pieces' || P === '/api/work/pieces/ready' ||
+          P === '/api/work/tailor-logout') {
+        const tailor = tailorFromToken(req);
+        if (!tailor) return send(res, 401, { error: 'ادخل برقمك الخاص أولاً' });
+        if (P === '/api/work/my-pieces' && req.method === 'GET') {
+          const pieces = W.pieces
+            .filter(p => p.tailor_id === tailor.id && p.status !== 'received')
+            .sort((x, y) => x.created - y.created)
+            .map(p => pubPiece(p, false));
+          return send(res, 200, { tailor: { id: tailor.id, name: tailor.name }, pieces });
+        }
+        if (P === '/api/work/pieces/ready' && req.method === 'POST') {
+          const piece = W.pieces.find(p => p.id === +wb.id);
+          if (!piece || piece.tailor_id !== tailor.id)
+            return send(res, 404, { error: 'القطعة غير موجودة عندك' });
+          if (piece.status === 'working') {
+            piece.status = 'ready'; piece.ready_at = now(); save();
+            pushNotify([adminId()], 'مشغل الحطامي ✂️',
+              'القطعة رقم ' + piece.num + ' اسمها ' + piece.name + ' جاهزة',
+              'work-ready-' + piece.id, false, { type: 'work' });
+          }
+          return send(res, 200, { ok: true, piece: pubPiece(piece, false) });
+        }
+        if (P === '/api/work/tailor-logout' && req.method === 'POST') {
+          const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+          W.sessions = W.sessions.filter(x => x.token_hash !== sha(t));
+          save();
+          return send(res, 200, { ok: true });
+        }
+        return send(res, 404, { error: 'غير موجود' });
+      }
+      // مسارات المحل: مدير الدردشة فقط
+      const mgr = await auth(req);
+      if (!mgr) return send(res, 401, { error: 'سجّل دخول بحساب الدردشة أولاً' });
+      if (mgr.id !== adminId())
+        return send(res, 403, { error: 'شغل الخياطة لصاحب المحل فقط' });
+      if (P === '/api/work/tailors' && req.method === 'GET') {
+        const tailors = W.tailors.map(t => ({ id: t.id, name: t.name,
+          created: t.created, disabled: !!t.disabled,
+          working: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'working').length,
+          ready: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'ready').length }));
+        return send(res, 200, { tailors });
+      }
+      if (P === '/api/work/tailors' && req.method === 'POST') {
+        const name = String(wb.name || '').trim().slice(0, 60);
+        if (!name) return send(res, 400, { error: 'اكتب اسم الخياط' });
+        const code = newTailorCode();
+        const tailor = { id: nextId(), name, code_hash: sha(code),
+          created: now(), disabled: 0 };
+        W.tailors.push(tailor); save();
+        return send(res, 200, { tailor: { id: tailor.id, name }, code });
+      }
+      if (P === '/api/work/tailors/reset-code' && req.method === 'POST') {
+        const tailor = workTailorById(wb.id);
+        if (!tailor) return send(res, 404, { error: 'الخياط غير موجود' });
+        const code = newTailorCode();
+        tailor.code_hash = sha(code); tailor.disabled = 0;
+        W.sessions = W.sessions.filter(x => x.tailor_id !== tailor.id);
+        save();
+        return send(res, 200, { tailor: { id: tailor.id, name: tailor.name }, code });
+      }
+      if (P === '/api/work/tailors/disable' && req.method === 'POST') {
+        const tailor = workTailorById(wb.id);
+        if (!tailor) return send(res, 404, { error: 'الخياط غير موجود' });
+        tailor.disabled = wb.disabled ? 1 : 0;
+        if (tailor.disabled)
+          W.sessions = W.sessions.filter(x => x.tailor_id !== tailor.id);
+        save();
+        return send(res, 200, { ok: true, disabled: !!tailor.disabled });
+      }
+      if (P === '/api/work/pieces' && req.method === 'GET') {
+        const pieces = [...W.pieces]
+          .sort((x, y) => y.created - x.created)
+          .map(p => pubPiece(p, true));
+        return send(res, 200, { pieces });
+      }
+      if (P === '/api/work/pieces' && req.method === 'POST') {
+        const num = String(wb.num || '').trim().slice(0, 20);
+        const name = String(wb.name || '').trim().slice(0, 80);
+        const tailor = workTailorById(wb.tailor_id);
+        if (!num) return send(res, 400, { error: 'اكتب رقم القطعة' });
+        if (!name) return send(res, 400, { error: 'اكتب اسم القطعة' });
+        if (!tailor || tailor.disabled)
+          return send(res, 400, { error: 'اختر خياطاً شغالاً' });
+        const piece = { id: nextId(), num, name, tailor_id: tailor.id,
+          status: 'working', created: now(), ready_at: 0, received_at: 0 };
+        W.pieces.push(piece); save();
+        return send(res, 200, { piece: pubPiece(piece, true) });
+      }
+      if (P === '/api/work/pieces/received' && req.method === 'POST') {
+        const piece = W.pieces.find(p => p.id === +wb.id);
+        if (!piece) return send(res, 404, { error: 'القطعة غير موجودة' });
+        piece.status = 'received'; piece.received_at = now(); save();
+        return send(res, 200, { ok: true, piece: pubPiece(piece, true) });
+      }
+      if (P === '/api/work/pieces/delete' && req.method === 'POST') {
+        const before = W.pieces.length;
+        W.pieces = W.pieces.filter(p => p.id !== +wb.id);
+        if (W.pieces.length === before)
+          return send(res, 404, { error: 'القطعة غير موجودة' });
+        save();
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: 'غير موجود' });
     }
 
     const me = await auth(req);
@@ -1154,6 +1451,7 @@ const server = http.createServer(async (req, res) => {
       save();
       return send(res, 200, { sent: ids.length });
     }
+
     const findMsg = id => S.messages.find(m => m.id === +id);
     if (P === '/api/message/edit' && req.method === 'POST') {
       const m = findMsg(b.id);
@@ -1520,7 +1818,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=29', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=31', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

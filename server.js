@@ -643,7 +643,7 @@ function pushForMessage(me, key, m) {
     { type: 'message', key });
 }
 
-/* ---------------- v35 شغل الخياطة (مشغل الحطامي) ----------------
+/* ---------------- v36 شغل الخياطة (مشغل الحطامي) ----------------
    المحل = مدير الدردشة (adminId) أو صاحب المحل المثبّت (v35): حساب
    ياسر الذي دخل به المشغل لم يكن هو حساب المدير المثبّت في الدردشة
    فكان يخرج برسالة «لصاحب المحل فقط». أول دخول ناجح والمحل فارغ
@@ -694,11 +694,33 @@ function tailorFromToken(req) {
   const tailor = workTailorById(sess.tailor_id);
   return tailor && !tailor.disabled ? tailor : null;
 }
+// v36: ملف المقاسات برقم الفاتورة يروح للخياط مع القطعة.
+// قائمة بيضاء صارمة: مقاسات وتفاصيل قطعة فقط — لا سعر ولا مدفوع
+// ولا باقي ولا اسم زبونة ولا جوالها ولا ملاحظات، حتى لو أُرسلت.
+const MEAS_KEYS = ['length','width','sleeve','neck','hip','chest','waist','shoulder'];
+function cleanPieceFile(wb) {
+  const meas = {};
+  const raw = wb && typeof wb.measurements === 'object' && wb.measurements ? wb.measurements : {};
+  for (const k of MEAS_KEYS) {
+    const v = String(raw[k] == null ? '' : raw[k]).trim().slice(0, 20);
+    if (v) meas[k] = v;
+  }
+  const invoice = String((wb && wb.invoice_no) || '').trim().slice(0, 20);
+  return {
+    ...(invoice ? { invoice_no: invoice } : {}),
+    ...(Object.keys(meas).length ? { measurements: meas } : {}),
+    ...(wb && wb.garment ? { garment: String(wb.garment).trim().slice(0, 60) } : {}),
+    ...(wb && wb.fabric ? { fabric: String(wb.fabric).trim().slice(0, 80) } : {}),
+    ...(wb && wb.design ? { design: String(wb.design).trim().slice(0, 300) } : {}),
+    ...(wb && wb.delivery ? { delivery: String(wb.delivery).trim().slice(0, 30) } : {}),
+  };
+}
 function pubPiece(p, withTailor) {
   const t = workTailorById(p.tailor_id);
   return { id: p.id, num: p.num, name: p.name, status: p.status,
     created: p.created, ready_at: p.ready_at || 0,
     received_at: p.received_at || 0,
+    ...cleanPieceFile(p),
     ...(withTailor ? { tailor_id: p.tailor_id,
       tailor_name: t ? t.name : '' } : {}) };
 }
@@ -1001,7 +1023,8 @@ const server = http.createServer(async (req, res) => {
             piece.status = 'ready'; piece.ready_at = now(); save();
             pushNotify([...new Set([adminId(), +W.owner_id].filter(Boolean))],
               'مشغل الحطامي ✂️',
-              'القطعة رقم ' + piece.num + ' اسمها ' + piece.name + ' جاهزة',
+              'القطعة رقم ' + piece.num + ' اسمها ' + piece.name + ' جاهزة' +
+              (piece.invoice_no ? ' — فاتورة رقم ' + piece.invoice_no : ''),
               'work-ready-' + piece.id, false, { type: 'work' });
           }
           return send(res, 200, { ok: true, piece: pubPiece(piece, false) });
@@ -1067,7 +1090,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { pieces });
       }
       if (P === '/api/work/pieces' && req.method === 'POST') {
-        const num = String(wb.num || '').trim().slice(0, 20);
+        const num = String(wb.num || wb.invoice_no || '').trim().slice(0, 20);
         const name = String(wb.name || '').trim().slice(0, 80);
         const tailor = workTailorById(wb.tailor_id);
         if (!num) return send(res, 400, { error: 'اكتب رقم القطعة' });
@@ -1075,6 +1098,7 @@ const server = http.createServer(async (req, res) => {
         if (!tailor || tailor.disabled)
           return send(res, 400, { error: 'اختر خياطاً شغالاً' });
         const piece = { id: nextId(), num, name, tailor_id: tailor.id,
+          ...cleanPieceFile(wb),
           status: 'working', created: now(), ready_at: 0, received_at: 0 };
         W.pieces.push(piece); save();
         return send(res, 200, { piece: pubPiece(piece, true) });
@@ -1848,7 +1872,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=35', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=36', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

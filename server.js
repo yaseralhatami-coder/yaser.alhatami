@@ -643,9 +643,13 @@ function pushForMessage(me, key, m) {
     { type: 'message', key });
 }
 
-/* ---------------- v34 شغل الخياطة (مشغل الحطامي) ----------------
-   المحل = مدير الدردشة نفسه (adminId) يدخل من تطبيق المشغل بحساب
-   الدردشة، يضيف خياطاً باسمه فقط (بلا رقم جوال، v34) ويعمل له بنفسه
+/* ---------------- v35 شغل الخياطة (مشغل الحطامي) ----------------
+   المحل = مدير الدردشة (adminId) أو صاحب المحل المثبّت (v35): حساب
+   ياسر الذي دخل به المشغل لم يكن هو حساب المدير المثبّت في الدردشة
+   فكان يخرج برسالة «لصاحب المحل فقط». أول دخول ناجح والمحل فارغ
+   (لا خياطين ولا قطع ولا صاحب مثبّت) يثبّت الداخل صاحباً للمحل
+   في W.owner_id، وبعده غيره مرفوض، والمدير الرسمي يبقى مقبولاً
+   دائماً للاسترجاع. يضيف خياطاً باسمه فقط (بلا رقم جوال، v34) ويعمل له بنفسه
    كلمة مرور حروف وأرقام تظهر للمدير وحده في خانة الخياطين مع الاسم،
    ويسلّم قطعة برقم واسم لخياط. الخياط يدخل باسمه وكلمة مروره
    فيشوف قطعه وحده (لا عمل المحل ولا الدخل ولا قطع غيره)
@@ -653,13 +657,25 @@ function pushForMessage(me, key, m) {
    آخر (appassets) فيحتاج CORS لمسارات الشغل والدخول فقط. */
 function workState() {
   if (!S.work || typeof S.work !== 'object')
-    S.work = { tailors: [], pieces: [], sessions: [] };
+    S.work = { tailors: [], pieces: [], sessions: [], owner_id: 0 };
   S.work.tailors = S.work.tailors || [];
   S.work.pieces = S.work.pieces || [];
   S.work.sessions = S.work.sessions || [];
   return S.work;
 }
 const workTailorById = id => workState().tailors.find(t => t.id === +id) || null;
+function canShop(mgr, W) {
+  if (!mgr) return false;
+  if (mgr.id === adminId() || (W.owner_id && mgr.id === +W.owner_id)) {
+    if (!W.owner_id) { W.owner_id = mgr.id; save(); }
+    return true;
+  }
+  // v35: تثبيت صاحب المحل أول دخول وهو فارغ، ثم يقفل على غيره
+  if (!W.owner_id && !W.tailors.length && !W.pieces.length) {
+    W.owner_id = mgr.id; save(); return true;
+  }
+  return false;
+}
 // v34: الخياط باسمه فقط بلا رقم جوال، وكلمة مروره من ياسر (حروف وأرقام)
 const tailorNameKey = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const tailorPasswordOf = t => t.password || t.code || '';
@@ -983,7 +999,8 @@ const server = http.createServer(async (req, res) => {
             return send(res, 404, { error: 'القطعة غير موجودة عندك' });
           if (piece.status === 'working') {
             piece.status = 'ready'; piece.ready_at = now(); save();
-            pushNotify([adminId()], 'مشغل الحطامي ✂️',
+            pushNotify([...new Set([adminId(), +W.owner_id].filter(Boolean))],
+              'مشغل الحطامي ✂️',
               'القطعة رقم ' + piece.num + ' اسمها ' + piece.name + ' جاهزة',
               'work-ready-' + piece.id, false, { type: 'work' });
           }
@@ -997,11 +1014,11 @@ const server = http.createServer(async (req, res) => {
         }
         return send(res, 404, { error: 'غير موجود' });
       }
-      // مسارات المحل: مدير الدردشة فقط
+      // مسارات المحل: صاحب المحل المثبّت أو مدير الدردشة (v35)
       const mgr = await auth(req);
       if (!mgr) return send(res, 401, { error: 'سجّل دخول بحساب الدردشة أولاً' });
-      if (mgr.id !== adminId())
-        return send(res, 403, { error: 'شغل الخياطة لصاحب المحل فقط' });
+      if (!canShop(mgr, W))
+        return send(res, 403, { error: 'شغل الخياطة لصاحب المحل فقط، ادخل بحسابك اللي ثبّتّ به المحل أول مرة' });
       if (P === '/api/work/tailors' && req.method === 'GET') {
         const tailors = W.tailors.map(t => ({ id: t.id, name: t.name,
           password: tailorPasswordOf(t), created: t.created, disabled: !!t.disabled,
@@ -1831,7 +1848,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=34', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=35', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

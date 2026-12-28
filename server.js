@@ -643,13 +643,12 @@ function pushForMessage(me, key, m) {
     { type: 'message', key });
 }
 
-/* ---------------- v33 شغل الخياطة (مشغل الحطامي) ----------------
+/* ---------------- v34 شغل الخياطة (مشغل الحطامي) ----------------
    المحل = مدير الدردشة نفسه (adminId) يدخل من تطبيق المشغل بحساب
-   الدردشة، يضيف خياطاً ويكتب له بنفسه رقمه/كلمة مروره (8 أرقام، v33؛
-   إن تركها فارغة تولّدت) ويظهر للمدير وحده
-   في خانة الخياطين مع الاسم (v32 بطلب ياسر؛ خياطو v31 القدامى بلا رقم
-   ظاهر حتى يجدد المدير رقمهم)، ويسلّم قطعة برقم واسم لخياط. الخياط يدخل برقمه
-   الخاص فيشوف قطعه وحده (لا عمل المحل ولا الدخل ولا قطع غيره)
+   الدردشة، يضيف خياطاً باسمه فقط (بلا رقم جوال، v34) ويعمل له بنفسه
+   كلمة مرور حروف وأرقام تظهر للمدير وحده في خانة الخياطين مع الاسم،
+   ويسلّم قطعة برقم واسم لخياط. الخياط يدخل باسمه وكلمة مروره
+   فيشوف قطعه وحده (لا عمل المحل ولا الدخل ولا قطع غيره)
    ويضغط «جاهز» فيظهر عند المحل تنبيه وإشعار. تطبيق المشغل من أصل
    آخر (appassets) فيحتاج CORS لمسارات الشغل والدخول فقط. */
 function workState() {
@@ -661,22 +660,15 @@ function workState() {
   return S.work;
 }
 const workTailorById = id => workState().tailors.find(t => t.id === +id) || null;
-function newTailorCode() {
-  for (let i = 0; i < 50; i++) {
-    const code = String(crypto.randomInt(10000000, 99999999));
-    if (!workState().tailors.some(t => t.code_hash === sha(code))) return code;
-  }
-  return String(crypto.randomInt(10000000, 99999999));
-}
-// v33: رقم/كلمة مرور الخياط من عند ياسر نفسه (8 أرقام، لا تتكرر لخياطين)
-function chosenTailorCode(raw, exceptId) {
-  const code = latinDigits(raw).replace(/\D/g, '');
-  if (!code) return { code: '' };
-  if (!/^\d{8}$/.test(code))
-    return { error: 'رقم/كلمة مرور الخياط لازم 8 أرقام بالضبط' };
-  if (workState().tailors.some(t => t.id !== exceptId && t.code_hash === sha(code)))
-    return { error: 'هذا الرقم مستخدم لخياط ثانٍ، اختر رقماً غيره' };
-  return { code };
+// v34: الخياط باسمه فقط بلا رقم جوال، وكلمة مروره من ياسر (حروف وأرقام)
+const tailorNameKey = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const tailorPasswordOf = t => t.password || t.code || '';
+function chosenTailorPassword(raw) {
+  const password = latinDigits(raw).trim();
+  if (!password) return { error: 'اعمل للخياط كلمة مرور للدخول' };
+  if (!/^[\p{L}\p{N}._-]{4,64}$/u.test(password))
+    return { error: 'كلمة مرور الخياط حروف وأرقام، من 4 إلى 64، بلا مسافات' };
+  return { password };
 }
 function tailorFromToken(req) {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -948,19 +940,21 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    /* ---------- v33 شغل الخياطة: المحل والخياط ---------- */
+    /* ---------- v34 شغل الخياطة: المحل والخياط ---------- */
     if (P.startsWith('/api/work/')) {
       const W = workState();
       const wb = req.method === 'POST' ? await readBody(req) : {};
-      // دخول الخياط برقمه الخاص (8 أرقام من ياسر)
+      // دخول الخياط باسمه وكلمة مروره (بلا رقم جوال)
       if (req.method === 'POST' && P === '/api/work/tailor-login') {
         if (!workLoginRateOk(req))
           return send(res, 429, { error: 'محاولات كثيرة، انتظر شوي وحاول مرة ثانية' });
-        const code = latinDigits(wb.code).replace(/\D/g, '');
-        const tailor = /^\d{8}$/.test(code)
-          ? W.tailors.find(t => !t.disabled && t.code_hash === sha(code)) : null;
+        const nameKey = tailorNameKey(wb.name);
+        const password = latinDigits(wb.password).trim();
+        const tailor = nameKey && password
+          ? W.tailors.find(t => !t.disabled && tailorNameKey(t.name) === nameKey &&
+              tailorPasswordOf(t) === password) : null;
         if (!tailor)
-          return send(res, 401, { error: 'الرقم غلط، تأكد من رقمك الخاص وحاول مرة ثانية' });
+          return send(res, 401, { error: 'الاسم أو كلمة المرور غلط، تأكد وحاول مرة ثانية' });
         const token = crypto.randomBytes(32).toString('hex');
         W.sessions.push({ token_hash: sha(token), tailor_id: tailor.id, created: now() });
         const mine = W.sessions.filter(x => x.tailor_id === tailor.id);
@@ -975,7 +969,7 @@ const server = http.createServer(async (req, res) => {
       if (P === '/api/work/my-pieces' || P === '/api/work/pieces/ready' ||
           P === '/api/work/tailor-logout') {
         const tailor = tailorFromToken(req);
-        if (!tailor) return send(res, 401, { error: 'ادخل برقمك الخاص أولاً' });
+        if (!tailor) return send(res, 401, { error: 'ادخل باسمك وكلمة مرورك أولاً' });
         if (P === '/api/work/my-pieces' && req.method === 'GET') {
           const pieces = W.pieces
             .filter(p => p.tailor_id === tailor.id && p.status !== 'received')
@@ -1010,32 +1004,35 @@ const server = http.createServer(async (req, res) => {
         return send(res, 403, { error: 'شغل الخياطة لصاحب المحل فقط' });
       if (P === '/api/work/tailors' && req.method === 'GET') {
         const tailors = W.tailors.map(t => ({ id: t.id, name: t.name,
-          code: t.code || '', created: t.created, disabled: !!t.disabled,
+          password: tailorPasswordOf(t), created: t.created, disabled: !!t.disabled,
           working: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'working').length,
           ready: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'ready').length }));
         return send(res, 200, { tailors });
       }
       if (P === '/api/work/tailors' && req.method === 'POST') {
-        const name = String(wb.name || '').trim().slice(0, 60);
+        const name = String(wb.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
         if (!name) return send(res, 400, { error: 'اكتب اسم الخياط' });
-        const chosen = chosenTailorCode(wb.code, 0);
+        if (W.tailors.some(t => tailorNameKey(t.name) === tailorNameKey(name)))
+          return send(res, 400, { error: 'في خياط بنفس الاسم، اكتب اسمه كاملاً ليمتاز' });
+        const chosen = chosenTailorPassword(wb.password);
         if (chosen.error) return send(res, 400, { error: chosen.error });
-        const code = chosen.code || newTailorCode();
-        const tailor = { id: nextId(), name, code, code_hash: sha(code),
+        const tailor = { id: nextId(), name, password: chosen.password,
           created: now(), disabled: 0 };
         W.tailors.push(tailor); save();
-        return send(res, 200, { tailor: { id: tailor.id, name }, code });
+        return send(res, 200, { tailor: { id: tailor.id, name },
+          password: chosen.password });
       }
       if (P === '/api/work/tailors/reset-code' && req.method === 'POST') {
         const tailor = workTailorById(wb.id);
         if (!tailor) return send(res, 404, { error: 'الخياط غير موجود' });
-        const chosen = chosenTailorCode(wb.code, tailor.id);
+        const chosen = chosenTailorPassword(wb.password);
         if (chosen.error) return send(res, 400, { error: chosen.error });
-        const code = chosen.code || newTailorCode();
-        tailor.code = code; tailor.code_hash = sha(code); tailor.disabled = 0;
+        tailor.password = chosen.password; delete tailor.code;
+        delete tailor.code_hash; tailor.disabled = 0;
         W.sessions = W.sessions.filter(x => x.tailor_id !== tailor.id);
         save();
-        return send(res, 200, { tailor: { id: tailor.id, name: tailor.name }, code });
+        return send(res, 200, { tailor: { id: tailor.id, name: tailor.name },
+          password: chosen.password });
       }
       if (P === '/api/work/tailors/disable' && req.method === 'POST') {
         const tailor = workTailorById(wb.id);
@@ -1834,7 +1831,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=33', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=34', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

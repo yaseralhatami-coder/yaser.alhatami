@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -1164,7 +1164,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=32');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=33');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);

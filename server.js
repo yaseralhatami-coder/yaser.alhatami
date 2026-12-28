@@ -643,9 +643,10 @@ function pushForMessage(me, key, m) {
     { type: 'message', key });
 }
 
-/* ---------------- v32 شغل الخياطة (مشغل الحطامي) ----------------
+/* ---------------- v33 شغل الخياطة (مشغل الحطامي) ----------------
    المحل = مدير الدردشة نفسه (adminId) يدخل من تطبيق المشغل بحساب
-   الدردشة، يضيف خياطاً فيطلع له رقم خاص 8 أرقام ويظهر للمدير وحده
+   الدردشة، يضيف خياطاً ويكتب له بنفسه رقمه/كلمة مروره (8 أرقام، v33؛
+   إن تركها فارغة تولّدت) ويظهر للمدير وحده
    في خانة الخياطين مع الاسم (v32 بطلب ياسر؛ خياطو v31 القدامى بلا رقم
    ظاهر حتى يجدد المدير رقمهم)، ويسلّم قطعة برقم واسم لخياط. الخياط يدخل برقمه
    الخاص فيشوف قطعه وحده (لا عمل المحل ولا الدخل ولا قطع غيره)
@@ -666,6 +667,16 @@ function newTailorCode() {
     if (!workState().tailors.some(t => t.code_hash === sha(code))) return code;
   }
   return String(crypto.randomInt(10000000, 99999999));
+}
+// v33: رقم/كلمة مرور الخياط من عند ياسر نفسه (8 أرقام، لا تتكرر لخياطين)
+function chosenTailorCode(raw, exceptId) {
+  const code = latinDigits(raw).replace(/\D/g, '');
+  if (!code) return { code: '' };
+  if (!/^\d{8}$/.test(code))
+    return { error: 'رقم/كلمة مرور الخياط لازم 8 أرقام بالضبط' };
+  if (workState().tailors.some(t => t.id !== exceptId && t.code_hash === sha(code)))
+    return { error: 'هذا الرقم مستخدم لخياط ثانٍ، اختر رقماً غيره' };
+  return { code };
 }
 function tailorFromToken(req) {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -937,7 +948,7 @@ const server = http.createServer(async (req, res) => {
     }
 
 
-    /* ---------- v32 شغل الخياطة: المحل والخياط ---------- */
+    /* ---------- v33 شغل الخياطة: المحل والخياط ---------- */
     if (P.startsWith('/api/work/')) {
       const W = workState();
       const wb = req.method === 'POST' ? await readBody(req) : {};
@@ -1007,7 +1018,9 @@ const server = http.createServer(async (req, res) => {
       if (P === '/api/work/tailors' && req.method === 'POST') {
         const name = String(wb.name || '').trim().slice(0, 60);
         if (!name) return send(res, 400, { error: 'اكتب اسم الخياط' });
-        const code = newTailorCode();
+        const chosen = chosenTailorCode(wb.code, 0);
+        if (chosen.error) return send(res, 400, { error: chosen.error });
+        const code = chosen.code || newTailorCode();
         const tailor = { id: nextId(), name, code, code_hash: sha(code),
           created: now(), disabled: 0 };
         W.tailors.push(tailor); save();
@@ -1016,7 +1029,9 @@ const server = http.createServer(async (req, res) => {
       if (P === '/api/work/tailors/reset-code' && req.method === 'POST') {
         const tailor = workTailorById(wb.id);
         if (!tailor) return send(res, 404, { error: 'الخياط غير موجود' });
-        const code = newTailorCode();
+        const chosen = chosenTailorCode(wb.code, tailor.id);
+        if (chosen.error) return send(res, 400, { error: chosen.error });
+        const code = chosen.code || newTailorCode();
         tailor.code = code; tailor.code_hash = sha(code); tailor.disabled = 0;
         W.sessions = W.sessions.filter(x => x.tailor_id !== tailor.id);
         save();
@@ -1819,7 +1834,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=32', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=33', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

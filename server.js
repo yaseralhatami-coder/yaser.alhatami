@@ -643,7 +643,7 @@ function pushForMessage(me, key, m) {
     { type: 'message', key });
 }
 
-/* ---------------- v36 شغل الخياطة (مشغل الحطامي) ----------------
+/* ---------------- v37 شغل الخياطة (مشغل الحطامي) ----------------
    المحل = مدير الدردشة (adminId) أو صاحب المحل المثبّت (v35): حساب
    ياسر الذي دخل به المشغل لم يكن هو حساب المدير المثبّت في الدردشة
    فكان يخرج برسالة «لصاحب المحل فقط». أول دخول ناجح والمحل فارغ
@@ -706,7 +706,12 @@ function cleanPieceFile(wb) {
     if (v) meas[k] = v;
   }
   const invoice = String((wb && wb.invoice_no) || '').trim().slice(0, 20);
+  // سعر شغل الخياط نفسه (أجرته على القطعة) — غير سعر الزبونة تماماً
+  const tp = wb ? Number(String(wb.tailor_price == null ? '' : wb.tailor_price)
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) : NaN;
   return {
+    ...(Number.isFinite(tp) && tp >= 0 && tp <= 1000000
+      ? { tailor_price: Math.round(tp * 100) / 100 } : {}),
     ...(invoice ? { invoice_no: invoice } : {}),
     ...(Object.keys(meas).length ? { measurements: meas } : {}),
     ...(wb && wb.garment ? { garment: String(wb.garment).trim().slice(0, 60) } : {}),
@@ -720,9 +725,29 @@ function pubPiece(p, withTailor) {
   return { id: p.id, num: p.num, name: p.name, status: p.status,
     created: p.created, ready_at: p.ready_at || 0,
     received_at: p.received_at || 0,
+    worked_by: t ? t.name : '',
     ...cleanPieceFile(p),
     ...(withTailor ? { tailor_id: p.tailor_id,
       tailor_name: t ? t.name : '' } : {}) };
+}
+// v37: ملف حساب لكل خياط استلم عملاً — سجل قطعه كلها (حتى بعد
+// ما يستلمها المحل) بأرقام فواتيرها ومن اشتغلها وحالتها وتواريخها.
+// بلا سعر الزبونة ولا اسمها ولا جوالها (pubPiece منقّاة أصلاً).
+function tailorAccount(t) {
+  const entries = workState().pieces
+    .filter(p => p.tailor_id === t.id)
+    .sort((x, y) => y.created - x.created)
+    .map(p => pubPiece(p, true));
+  const count = st => entries.filter(e => e.status === st).length;
+  return { tailor_id: t.id, tailor_name: t.name, disabled: !!t.disabled,
+    totals: { total: entries.length, working: count('working'),
+      ready: count('ready'), received: count('received'),
+      price_total: Math.round(entries.reduce((a, e) => a + (+e.tailor_price || 0), 0) * 100) / 100,
+      price_received: Math.round(entries.filter(e => e.status === 'received')
+        .reduce((a, e) => a + (+e.tailor_price || 0), 0) * 100) / 100,
+      price_pending: Math.round(entries.filter(e => e.status !== 'received')
+        .reduce((a, e) => a + (+e.tailor_price || 0), 0) * 100) / 100 },
+    entries };
 }
 const workLoginHits = new Map();
 function workLoginRateOk(req) {
@@ -1004,8 +1029,8 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { token, tailor: { id: tailor.id, name: tailor.name } });
       }
       // مسارات الخياط: قطعه وحده
-      if (P === '/api/work/my-pieces' || P === '/api/work/pieces/ready' ||
-          P === '/api/work/tailor-logout') {
+      if (P === '/api/work/my-pieces' || P === '/api/work/my-account' ||
+          P === '/api/work/pieces/ready' || P === '/api/work/tailor-logout') {
         const tailor = tailorFromToken(req);
         if (!tailor) return send(res, 401, { error: 'ادخل باسمك وكلمة مرورك أولاً' });
         if (P === '/api/work/my-pieces' && req.method === 'GET') {
@@ -1014,6 +1039,11 @@ const server = http.createServer(async (req, res) => {
             .sort((x, y) => x.created - y.created)
             .map(p => pubPiece(p, false));
           return send(res, 200, { tailor: { id: tailor.id, name: tailor.name }, pieces });
+        }
+        if (P === '/api/work/my-account' && req.method === 'GET') {
+          // ملف حساب الخياط وحده: قطعه كلها حتى المستلمة، بلا سعر/زبونة
+          return send(res, 200, { tailor: { id: tailor.id, name: tailor.name },
+            account: tailorAccount(tailor) });
         }
         if (P === '/api/work/pieces/ready' && req.method === 'POST') {
           const piece = W.pieces.find(p => p.id === +wb.id);
@@ -1045,9 +1075,15 @@ const server = http.createServer(async (req, res) => {
       if (P === '/api/work/tailors' && req.method === 'GET') {
         const tailors = W.tailors.map(t => ({ id: t.id, name: t.name,
           password: tailorPasswordOf(t), created: t.created, disabled: !!t.disabled,
+          total: W.pieces.filter(p => p.tailor_id === t.id).length,
           working: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'working').length,
-          ready: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'ready').length }));
+          ready: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'ready').length,
+          received: W.pieces.filter(p => p.tailor_id === t.id && p.status === 'received').length }));
         return send(res, 200, { tailors });
+      }
+      // v37: ملفات حساب الخياطين كلها للمدير وحده
+      if (P === '/api/work/accounts' && req.method === 'GET') {
+        return send(res, 200, { accounts: W.tailors.map(t => tailorAccount(t)) });
       }
       if (P === '/api/work/tailors' && req.method === 'POST') {
         const name = String(wb.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
@@ -1097,11 +1133,24 @@ const server = http.createServer(async (req, res) => {
         if (!name) return send(res, 400, { error: 'اكتب اسم القطعة' });
         if (!tailor || tailor.disabled)
           return send(res, 400, { error: 'اختر خياطاً شغالاً' });
+        if (wb.tailor_price != null && wb.tailor_price !== '' &&
+            !('tailor_price' in cleanPieceFile(wb)))
+          return send(res, 400, { error: 'سعر شغل الخياط رقم صحيح بالريال' });
         const piece = { id: nextId(), num, name, tailor_id: tailor.id,
           ...cleanPieceFile(wb),
           status: 'working', created: now(), ready_at: 0, received_at: 0 };
         W.pieces.push(piece); save();
         return send(res, 200, { piece: pubPiece(piece, true) });
+      }
+      // تحديد/تغيير سعر شغل الخياط على قطعة موجودة (المدير وحده)
+      if (P === '/api/work/pieces/price' && req.method === 'POST') {
+        const piece = W.pieces.find(p => p.id === +wb.id);
+        if (!piece) return send(res, 404, { error: 'القطعة غير موجودة' });
+        const clean = cleanPieceFile(wb);
+        if (!('tailor_price' in clean))
+          return send(res, 400, { error: 'اكتب سعر شغل الخياط رقماً بالريال' });
+        piece.tailor_price = clean.tailor_price; save();
+        return send(res, 200, { ok: true, piece: pubPiece(piece, true) });
       }
       if (P === '/api/work/pieces/received' && req.method === 'POST') {
         const piece = W.pieces.find(p => p.id === +wb.id);
@@ -1872,7 +1921,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=36', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=37', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

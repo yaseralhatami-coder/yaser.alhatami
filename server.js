@@ -103,7 +103,7 @@ function emptyState() {
   return { seq: 1, users: [], sessions: [], messages: [], groups: [],
     statuses: [], shorts: [], blocks: [], follows: [], saved: [],
     chatState: {}, typing: [], pwCodes: {}, emailPwCodes: {}, trustedDevices: [], events: [], pushSubs: [], fcmTokens: [], vapid: null,
-    contacts: [], admin_id: 0,
+    contacts: [], admin_id: 0, reports: [],
     work: { tailors: [], pieces: [], sessions: [] } };
 }
 let S = emptyState();
@@ -271,7 +271,10 @@ function publicUser(u, meId) {
     avatar_fx: (self || !u.hide_avatar) ? (u.avatar_fx || '') : '',
     show_avatar: !u.hide_avatar,
     online: !hide && now() - (+u.last_seen || 0) < ONLINE_MS && !u.airplane,
-    last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId() };
+    last_seen: hide ? 0 : (+u.last_seen || 0), is_admin: u.id === adminId(),
+    // v43: «حول» يطلع للكل، وإخفاء الرقم وخصوصية الحالة لصاحب الحساب
+    about: u.about || '', hide_phone: self ? !!u.hide_phone : undefined,
+    status_privacy: self ? (u.status_privacy || 'contacts') : undefined };
 }
 function chatKeyOf(m, meId) {
   if (m.channel) return 'channel';
@@ -311,10 +314,18 @@ function canAccessChat(meId, key) {
 }
 function pubMsg(m, meId) {
   const from = userById(m.from);
+  // v43 عرض مرة واحدة: رابط الصورة/الفيديو لا يطلع في القائمة لأحد
+  // (لا المرسل ولا المستقبل)؛ المستقبل يفتحه مرة واحدة من مسار خاص
+  // يمسح الرابط من السيرفر فوراً، فلا إعادة فتح ولا تحويل ولا حفظ.
+  const vo = !!(m.data && m.data.view_once);
+  const data = m.deleted ? {} : { ...(m.data || {}) };
+  if (vo) delete data.url;
   return { id: m.id, from: m.from, from_name: from ? from.name : '',
     kind: m.deleted ? 'deleted' : m.kind,
     body: m.deleted ? '🚫 حُذفت هذه الرسالة' : m.body,
-    data: m.deleted ? {} : (m.data || {}), created: m.created,
+    data, created: m.created, view_once: vo,
+    view_opened: vo && (m.viewed_by || []).length > 0,
+    pinned: !!m.pinned,
     read: (m.read_by || []).length > 0, read_by: m.read_by || [],
     delivered: (m.delivered_by || []).length > 0 || (m.read_by || []).length > 0,
     reply_to: m.reply_to || 0, edited: !!m.edited, burn: !!m.burn,
@@ -831,7 +842,8 @@ const server = http.createServer(async (req, res) => {
       const user = { id: nextId(), name, phone, email, username,
         pass_hash: hashPassword(password), last_seen: now(), created: now(),
         pin_hash: '', airplane: 0, airplane_since: 0, hide_last_seen: 0, hide_avatar: 0,
-        avatar: '', avatar_fx: '', recovery_hash: sha(recovery), theme: 'dark' };
+        avatar: '', avatar_fx: '', recovery_hash: sha(recovery), theme: 'dark',
+        about: '', hide_phone: 0, status_privacy: 'contacts', catalog: [] };
       S.users.push(user); claimOfficialAdmin(); save();
       return newSession(res, user, { recovery_code: recovery });
     }
@@ -1232,6 +1244,12 @@ const server = http.createServer(async (req, res) => {
       if (b.show_avatar !== undefined) me.hide_avatar = b.show_avatar ? 0 : 1;
       if (b.hide_avatar !== undefined) me.hide_avatar = b.hide_avatar ? 1 : 0;
       if (b.theme) me.theme = b.theme === 'light' ? 'light' : 'dark';
+      // v43: حول / إخفاء الرقم / خصوصية الحالة
+      if (b.about !== undefined) me.about = String(b.about || '').slice(0, 140);
+      if (b.hide_phone !== undefined) me.hide_phone = b.hide_phone ? 1 : 0;
+      if (b.status_privacy !== undefined)
+        me.status_privacy = ['all', 'contacts', 'none'].includes(b.status_privacy)
+          ? b.status_privacy : 'contacts';
       save();
       return send(res, 200, { user: publicUser(me, me.id) });
     }
@@ -1295,7 +1313,11 @@ const server = http.createServer(async (req, res) => {
           created: +u.created || 0, last_seen: +u.last_seen || 0,
           online: now() - (+u.last_seen || 0) < ONLINE_MS && !u.airplane,
           is_admin: u.id === adminId() }));
-      return send(res, 200, { count: users.length, users });
+      return send(res, 200, { count: users.length, users,
+        reports: (S.reports || []).slice(-50).reverse().map(r => ({
+          from_name: (userById(r.from) || {}).name || '',
+          about_name: (userById(r.about) || {}).name || '',
+          reason: r.reason, created: r.created })) });
     }
 
     /* ---------- فريق الدعم: مدخله في الإعدادات فقط (v16) ----------
@@ -1326,7 +1348,10 @@ const server = http.createServer(async (req, res) => {
       if (!other || other.id === me.id || !isKnown(me.id, other.id))
         return send(res, 404, { error: 'تفاصيل هذا المستخدم غير متاحة' });
       return send(res, 200, { user: { ...publicUser(other, me.id),
-        phone: other.phone || null, username: other.username || null,
+        // v43: من أطفأ إظهار رقمه لا يطلع رقمه حتى لصاحب المحادثة
+        phone: other.hide_phone ? null : (other.phone || null),
+        username: other.username || null,
+        catalog_count: (other.catalog || []).length,
         created: +other.created || 0 } });
     }
 
@@ -1424,8 +1449,10 @@ const server = http.createServer(async (req, res) => {
       for (const g of S.groups.filter(g => g.members.includes(me.id))) {
         const key = 'g' + g.id;
         chats.push({ key, type: 'group', group: { id: g.id, name: g.name,
-          members: g.members, owner: g.owner, community: !!g.community },
-          avatar: g.community ? '🌐' : '👥', name: g.name,
+          members: g.members, owner: g.owner, community: !!g.community,
+          desc: g.desc || '', avatar: g.avatar || '',
+          admins: g.admins || [g.owner], invite_code: g.invite_code || '' },
+          avatar: g.avatar || (g.community ? '🌐' : '👥'), name: g.name,
           unread: unreadFor(key), last: lastFor(key), ...state(key) });
       }
       chats.sort((x, y) => (y.pinned ? 1 : 0) - (x.pinned ? 1 : 0) ||
@@ -1511,6 +1538,12 @@ const server = http.createServer(async (req, res) => {
       else if (key.startsWith('u')) m.to = +key.slice(1);
       const st = S.chatState[fromId + ':' + key] || {};
       if (st.disappearing_h) m.disappear_at = now() + st.disappearing_h * 3600000;
+      // v43: عرض مرة واحدة للصورة/الفيديو فقط، ويُحفظ علمه وحده في data
+      if (m.data && m.data.view_once && (kind === 'image' || kind === 'video'))
+        m.data = { url: String(m.data.url || ''), name: String(m.data.name || ''),
+          view_once: 1 };
+      else if (m.data) delete m.data.view_once;
+      m.viewed_by = []; m.pinned = 0;
       if (kind === 'poll') {
         m.data = { question: String((b.data || {}).question || m.body).slice(0, 300),
           options: ((b.data || {}).options || []).slice(0, 6).map(String), votes: {} };
@@ -1601,6 +1634,8 @@ const server = http.createServer(async (req, res) => {
       const m = findMsg(b.id);
       if (!m) return send(res, 404, { error: 'الرسالة غير موجودة' });
       const src = (userById(m.from) || {}).name || '';
+      if (m.data && m.data.view_once)
+        return send(res, 403, { error: 'رسالة عرض مرة واحدة ما تنحفظ' });
       const copy = makeMessage(me.id, 'self',
         { kind: m.kind === 'poll' ? 'text' : m.kind,
           body: (m.body || '') + '\n— محفوظة من: ' + src, data: m.data });
@@ -1612,11 +1647,81 @@ const server = http.createServer(async (req, res) => {
       if (!m || !canAccessChat(me.id, key))
         return send(res, 404, { error: 'الرسالة أو المحادثة غير موجودة' });
       if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️' });
+      if (m.data && m.data.view_once)
+        return send(res, 403, { error: 'رسالة عرض مرة واحدة ما تتحوّل' });
       const copy = makeMessage(me.id, key,
         { kind: m.kind === 'poll' ? 'text' : m.kind, body: m.body, data: m.data });
       save();
       pushForMessage(me, key, copy);
       return send(res, 200, { message: pubMsg(copy, me.id) });
+    }
+    // v43: فتح عرض مرة واحدة — المستقبل وحده، مرة واحدة، والرابط
+    // يُمسح من السيرفر قبل الرد فلا يبقى نسخة قابلة لإعادة الفتح
+    if (P === '/api/message/view-once' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      if (!m || !(m.data && m.data.view_once) || m.from === me.id ||
+          (m.to !== me.id && !(m.group_id &&
+            (S.groups.find(g => g.id === m.group_id) || { members: [] })
+              .members.includes(me.id))))
+        return send(res, 404, { error: 'هذه ليست رسالة عرض مرة واحدة لك' });
+      if ((m.viewed_by || []).includes(me.id) || !m.data.url)
+        return send(res, 410, { error: 'انفتحت مرة واحدة وخلاص، ما تنفتح ثانية' });
+      const url = m.data.url;
+      m.viewed_by = [...(m.viewed_by || []), me.id];
+      m.data = { view_once: 1 }; save();
+      return send(res, 200, { url, kind: m.kind });
+    }
+    // v43: تثبيت رسالة داخل المحادثة (تطلع للطرفين/الأعضاء)
+    if (P === '/api/message/pin' && req.method === 'POST') {
+      const m = findMsg(b.id);
+      const key = m ? chatKeyOf(m, me.id) : '';
+      if (!m || m.deleted || !canAccessChat(me.id, key) ||
+          (m.data && m.data.view_once))
+        return send(res, 404, { error: 'ما تقدر تثبّت هذه الرسالة' });
+      m.pinned = m.pinned ? 0 : 1; save();
+      return send(res, 200, { pinned: !!m.pinned });
+    }
+    // v43: إبلاغ عن مستخدم (يصل صاحب التطبيق في صفحة المدير، بلا رقم)
+    if (P === '/api/report' && req.method === 'POST') {
+      const other = userById(b.user_id);
+      if (!other || other.id === me.id)
+        return send(res, 404, { error: 'المستخدم غير موجود' });
+      S.reports = S.reports || [];
+      S.reports.push({ id: nextId(), from: me.id, about: other.id,
+        reason: String(b.reason || '').slice(0, 300), created: now() });
+      if (b.block && !isBlocked(me.id, other.id))
+        S.blocks.push({ blocker: me.id, blocked: other.id });
+      save();
+      return send(res, 200, { ok: true, blocked: isBlocked(me.id, other.id) });
+    }
+    // v43: كتالوج أعمال — صاحبه يحرّره، ومن يعرفه يشوفه ويطلب منه
+    if (P === '/api/catalog' && req.method === 'GET') {
+      const owner = userById(url.searchParams.get('user_id')) || me;
+      if (owner.id !== me.id && !isKnown(me.id, owner.id))
+        return send(res, 404, { error: 'الكتالوج غير متاح' });
+      return send(res, 200, { owner: { id: owner.id, name: owner.name },
+        items: owner.catalog || [] });
+    }
+    if (P === '/api/catalog' && req.method === 'POST') {
+      const items = (Array.isArray(b.items) ? b.items : []).slice(0, 20)
+        .map(x => ({ name: String((x || {}).name || '').slice(0, 80),
+          price: String((x || {}).price || '').slice(0, 30),
+          desc: String((x || {}).desc || '').slice(0, 200) }))
+        .filter(x => x.name);
+      me.catalog = items; save();
+      return send(res, 200, { items });
+    }
+    // v43: نسخة احتياطية — تصدير محادثاتي (نصاً، والوسائط بوصفها)
+    if (P === '/api/backup' && req.method === 'GET') {
+      const mine = S.messages.filter(m => msgVisible(m, me.id) &&
+        (m.from === me.id || m.to === me.id ||
+         (m.group_id && (S.groups.find(g => g.id === m.group_id) ||
+           { members: [] }).members.includes(me.id))));
+      return send(res, 200, { app: 'yaman-you', version: 43,
+        exported_at: now(), me: { name: me.name, username: me.username },
+        messages: mine.map(m => ({ chat: chatKeyOf(m, me.id),
+          from_name: (userById(m.from) || {}).name || '', kind: m.kind,
+          body: m.deleted ? '' : m.body, created: m.created })) });
     }
     if (P === '/api/poll/vote' && req.method === 'POST') {
       const m = findMsg(b.id);
@@ -1644,7 +1749,11 @@ const server = http.createServer(async (req, res) => {
         .filter(id => userById(id));
       if (!name) return send(res, 400, { error: 'اكتب اسم المجموعة' });
       const g = { id: nextId(), name: name.slice(0, 60), owner: me.id,
-        members, community: b.community ? 1 : 0, created: now() };
+        members, community: b.community ? 1 : 0, created: now(),
+        // v43: وصف وصورة ومشرفون ورابط دعوة مثل واتساب
+        desc: String(b.desc || '').slice(0, 300),
+        avatar: String(b.avatar || '').slice(0, 8), admins: [me.id],
+        invite_code: crypto.randomBytes(6).toString('hex') };
       S.groups.push(g);
       makeMessage(me.id, 'g' + g.id, { body: '👥 أنشأ ' + me.name + ' المجموعة' });
       save();
@@ -1654,10 +1763,26 @@ const server = http.createServer(async (req, res) => {
       const g = S.groups.find(x => x.id === +b.group_id);
       if (!g || !g.members.includes(me.id))
         return send(res, 404, { error: 'المجموعة غير موجودة' });
+      g.admins = g.admins && g.admins.length ? g.admins : [g.owner];
+      const isAdmin = g.owner === me.id || g.admins.includes(me.id);
       if (b.add && userById(b.add) && !g.members.includes(+b.add)) g.members.push(+b.add);
-      if (b.remove) g.members = g.members.filter(id => id !== +b.remove);
-      if (b.leave) g.members = g.members.filter(id => id !== me.id);
-      if (b.name && g.owner === me.id) g.name = String(b.name).slice(0, 60);
+      // v43: إخراج عضو للمشرف/المالك فقط (كان أي عضو يقدر يخرج أي أحد)
+      if (b.remove && +b.remove !== me.id && !isAdmin)
+        return send(res, 403, { error: 'إخراج الأعضاء للمشرف فقط' });
+      if (b.remove) { g.members = g.members.filter(id => id !== +b.remove);
+        g.admins = g.admins.filter(id => id !== +b.remove); }
+      if (b.leave) { g.members = g.members.filter(id => id !== me.id);
+        g.admins = g.admins.filter(id => id !== me.id); }
+      if (b.name && isAdmin) g.name = String(b.name).slice(0, 60);
+      if (b.desc !== undefined && isAdmin) g.desc = String(b.desc).slice(0, 300);
+      if (b.avatar !== undefined && isAdmin) g.avatar = String(b.avatar).slice(0, 8);
+      if (b.promote && g.owner === me.id && g.members.includes(+b.promote) &&
+          !g.admins.includes(+b.promote)) g.admins.push(+b.promote);
+      if (b.demote && g.owner === me.id && +b.demote !== g.owner)
+        g.admins = g.admins.filter(id => id !== +b.demote);
+      if (b.reset_invite && isAdmin)
+        g.invite_code = crypto.randomBytes(6).toString('hex');
+      if (!g.invite_code) g.invite_code = crypto.randomBytes(6).toString('hex');
       save();
       return send(res, 200, { group: g });
     }
@@ -1670,13 +1795,50 @@ const server = http.createServer(async (req, res) => {
         followers: S.follows.length });
     }
 
+    // v43: دخول مجموعة برابط/رمز دعوة
+    if (P === '/api/groups/join' && req.method === 'POST') {
+      const code = String(b.code || '').trim().split('/').pop().split('join=').pop();
+      const g = S.groups.find(x => x.invite_code && x.invite_code === code);
+      if (!g) return send(res, 404, { error: 'رابط الدعوة غلط أو تغيّر' });
+      if (!g.members.includes(me.id)) g.members.push(me.id);
+      save();
+      return send(res, 200, { group: { id: g.id, name: g.name },
+        key: 'g' + g.id });
+    }
+
     /* ---------- status (حالة) ---------- */
     if (P === '/api/status' && req.method === 'GET') {
-      const list = S.statuses.filter(s => s.expires > now())
+      // v43: خصوصية الحالة — الكل / معارفي فقط / لا أحد، والمحظور لا يشوف
+      const list = S.statuses.filter(s => s.expires > now() &&
+          (s.from === me.id || (!isBlocked(s.from, me.id) &&
+            ((s.privacy || 'contacts') === 'all' ||
+             ((s.privacy || 'contacts') === 'contacts' &&
+              isKnown(me.id, s.from))))))
         .sort((a, b2) => b2.created - a.created)
         .map(s => ({ ...s, from_name: (userById(s.from) || {}).name || '',
-          mine: s.from === me.id }));
+          mine: s.from === me.id,
+          views_count: (s.views || []).length,
+          reactions: s.reactions || {} }));
       return send(res, 200, { statuses: list });
+    }
+    // v43: تفاعل مع الحالة + تسجيل المشاهدة لصاحبها
+    if (P === '/api/status/react' && req.method === 'POST') {
+      const s = S.statuses.find(x => x.id === +b.id && x.expires > now());
+      if (!s) return send(res, 404, { error: 'الحالة غير موجودة' });
+      s.reactions = s.reactions || {};
+      if (s.reactions[me.id] === b.emoji) delete s.reactions[me.id];
+      else s.reactions[me.id] = String(b.emoji || '❤️').slice(0, 4);
+      s.views = [...new Set([...(s.views || []), me.id])];
+      save();
+      return send(res, 200, { reactions: s.reactions });
+    }
+    if (P === '/api/status/view' && req.method === 'POST') {
+      const s = S.statuses.find(x => x.id === +b.id && x.expires > now());
+      if (!s) return send(res, 404, { error: 'الحالة غير موجودة' });
+      if (s.from !== me.id)
+        s.views = [...new Set([...(s.views || []), me.id])];
+      save();
+      return send(res, 200, { views_count: (s.views || []).length });
     }
     if (P === '/api/status' && req.method === 'POST') {
       const days = [1, 2, 7].includes(+b.days) ? +b.days : 1;
@@ -1696,7 +1858,10 @@ const server = http.createServer(async (req, res) => {
           ? { url: String((b.data || {}).url || ''),
               duration: Math.min(STATUS_VIDEO_MAX_SECONDS, +(b.data || {}).duration || 0) }
           : (b.data || {}),
-        created: now(), expires: now() + days * 86400000, votes: {} };
+        created: now(), expires: now() + days * 86400000, votes: {},
+        privacy: ['all', 'contacts', 'none'].includes(b.privacy)
+          ? b.privacy : (me.status_privacy || 'contacts'),
+        reactions: {}, views: [] };
       if (kind === 'poll') s.data = { question: s.body,
         options: ((b.data || {}).options || []).slice(0, 4).map(String) };
       S.statuses.push(s); save();
@@ -1880,6 +2045,31 @@ const server = http.createServer(async (req, res) => {
           { type: 'call', call_id: call.id, kind });
         return send(res, 200, { call });
       }
+      // v43: رابط مكالمة — تنشئه وتبقى منتظراً، ومن معه الرمز ينضم
+      if (P === '/api/call/link' && req.method === 'POST') {
+        if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️' });
+        const kind = b.kind === 'video' ? 'video' : 'audio';
+        const code = crypto.randomBytes(5).toString('hex');
+        const call = { id: crypto.randomBytes(8).toString('hex'), from: me.id,
+          fromName: me.name, participants: [me.id], kind, status: 'waiting',
+          group_id: 0, created: t, accepted: [me.id], rejected: [],
+          client_call_id: '', link_code: code };
+        calls.set(call.id, call); bump();
+        return send(res, 200, { call, code });
+      }
+      if (P === '/api/call/join' && req.method === 'POST') {
+        if (me.airplane) return send(res, 403, { error: 'وضع الطيران شغال ✈️' });
+        const code = String(b.code || '').trim().split('/').pop()
+          .split('call=').pop();
+        const c = [...calls.values()].find(x => x.link_code === code &&
+          x.status !== 'ended' && x.status !== 'rejected');
+        if (!c) return send(res, 404, { error: 'رابط المكالمة غلط أو انتهت' });
+        if (!c.participants.includes(me.id)) c.participants.push(me.id);
+        if (!c.accepted.includes(me.id)) c.accepted.push(me.id);
+        if (c.accepted.length > 1) c.status = 'accepted';
+        bump();
+        return send(res, 200, { call: c });
+      }
       if (P === '/api/call/respond' && req.method === 'POST') {
         const c = calls.get(String(b.callId || ''));
         if (!c || !c.participants.includes(me.id) || c.from === me.id)
@@ -1937,7 +2127,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=42', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=43', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#0b141a', theme_color: '#075e54',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

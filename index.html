@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -174,6 +174,13 @@
   .composer .round.send{font-size:20px}
   .composer .round.send span{display:inline-block}
   .composer .round.rec{background:#c0392b;color:#fff}
+  /* v43: أقسام مرتبة في الإعدادات والبطاقات */
+  .sec-box{border:1px solid var(--yy-line,#222d34);border-radius:16px;
+    padding:12px;margin:12px 0;background:rgba(255,255,255,.02)}
+  .sec-box>h4{margin:2px 0 10px;font-size:17px}
+  .sec-box .muted{margin:6px 0}
+  .vo-btn{display:block;width:100%;text-align:center;padding:16px;
+    border-radius:14px;background:#1f2c34;color:#e9edef;font-size:17px}
   .attach-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;text-align:center}
   .attach-grid button{background:none;color:inherit;margin:0;padding:6px 0;font-size:14px;
     display:flex;flex-direction:column;align-items:center;gap:5px;font-weight:normal}
@@ -552,6 +559,7 @@
       <textarea id="statusText" placeholder="اكتب حالة، أو سؤال تصويت"></textarea>
       <div class="row">
         <select id="statusDays"><option value="1">يوم</option><option value="2">يومان</option><option value="7">أسبوع</option></select>
+        <select id="statusPrivacy"><option value="contacts">👥 معارفي فقط</option><option value="all">🌍 الكل</option><option value="none">🙈 لا أحد</option></select>
         <button class="small" onclick="postStatus('text')">نشر كلام</button>
         <button class="small ghost" onclick="postStatusPoll()">📊 تصويت</button>
       </div>
@@ -604,6 +612,11 @@
 
   <section id="callsSec" class="hidden">
     <div class="wa-head"><h2>المكالمات</h2></div>
+    <div class="sec-box"><h4>🔗 رابط مكالمة</h4>
+      <div class="row"><button class="small" onclick="createCallLink('video')">🎥 رابط فيديو</button>
+      <button class="small ghost" onclick="createCallLink('audio')">📞 رابط صوتية</button>
+      <button class="small ghost" onclick="joinCallLink()">انضم برابط</button></div>
+      <p class="muted">أنشئ الرابط وابعثه، وابقَ في شاشة المكالمة حتى ينضم صاحبك.</p></div>
     <h3 class="sec-title">الأخيرة</h3>
     <div id="callLog"></div>
     <h3 class="sec-title">اتصل بـ</h3>
@@ -1278,7 +1291,25 @@ async function openSettings(){
     <input id="setUsername" value="${esc(u.username||'')}" placeholder="اسم المستخدم">
     <input id="setPhone" value="${esc(u.phone||'')}" placeholder="رقم الجوال">
     <input id="setEmail" value="${esc(u.email||'')}" placeholder="البريد">
+    <input id="setAbout" value="${esc(u.about||'')}" placeholder="حول — مثال: خياط نسائي ✂️" maxlength="140">
     <button onclick="saveProfile()">حفظ الحساب</button>
+    <div class="sec-box"><h4>🔒 الخصوصية والأمان</h4>
+    <button class="ghost" onclick="toggleHidePhone(${!!u.hide_phone})">${u.hide_phone?'📞 إظهار رقمي لصاحب المحادثة: مطفي — اضغط للتشغيل':'📞 إخفاء رقمي حتى عن صاحب المحادثة'}</button>
+    <div class="auth-row"><label>⭕ من يشوف حالتي</label>
+      <select onchange="setStatusPrivacy(this.value)">
+        <option value="contacts" ${u.status_privacy==='contacts'||!u.status_privacy?'selected':''}>👥 معارفي فقط</option>
+        <option value="all" ${u.status_privacy==='all'?'selected':''}>🌍 الكل</option>
+        <option value="none" ${u.status_privacy==='none'?'selected':''}>🙈 لا أحد</option>
+      </select></div>
+    <button class="ghost" onclick="setAppLock()">🔐 قفل التطبيق برقم سري (وبصمة إن دعمها جوالك)</button>
+    <p class="muted">قفل محادثة معينة من قائمة المحادثة نفسها (⋮ داخلها). القفل على هذا الجوال فقط.</p></div>
+    <div class="sec-box"><h4>🛍️ كتالوجي وأعمالي</h4>
+    <button class="ghost" onclick="myCatalog()">🛍️ كتالوجي — منتجات وأسعار يطلب منها الناس</button></div>
+    <div class="sec-box"><h4>💾 النسخ والأجهزة</h4>
+    <button class="ghost" onclick="exportBackup()">⬇️ نسخة احتياطية — نزّل محادثاتي ملفاً</button>
+    <button class="ghost" onclick="importBackup()">⬆️ استيراد نسخة إلى «مراسلة نفسي»</button>
+    <button class="ghost" onclick="linkedDevices()">💻 الأجهزة المرتبطة</button>
+    <p class="muted">النسخة ملف عندك أنت، لا ترسله لأحد. حسابك نفسه يفتح من أي جوال برقمك وكلمة مرورك.</p></div>
     ${u.is_admin?'<button class="ghost" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>':''}
     <button class="ghost" onclick="openSupport()">🛟 فريق الدعم</button>
     <p class="muted">فريق الدعم هنا في الإعدادات بس؛ اسم صاحب التطبيق يطلع عند الناس كما هو بلا «(فريق الدعم)» جنبه.</p>
@@ -1308,7 +1339,8 @@ async function openSettings(){
   s.scrollIntoView({behavior:'auto',block:'start'});}
 async function saveProfile(){
   try{const d=await post('/api/profile',{name:$('setName').value,
-    username:$('setUsername').value,phone:fullPhone($('setPhone').value),country:countryCode,email:$('setEmail').value});
+    username:$('setUsername').value,phone:fullPhone($('setPhone').value),country:countryCode,email:$('setEmail').value,
+    about:($('setAbout')||{}).value||''});
     me={...me,...d.user};$('meName').textContent=me.name;alert('تم الحفظ ✅');openSettings();
   }catch(e){alert(e.message);}}
 function showSetAvatar(a){const el=$('setAvatarPreview');
@@ -1378,7 +1410,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=42');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=43');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1508,12 +1540,19 @@ async function loadStatus(){try{
     ${s.kind==='poll'?(s.data.options||[]).map((o,i)=>{
       const votes=Object.values(s.votes||{}).filter(v=>v===i).length;
       return `<button class="ghost" onclick="voteStatus(${s.id},${i})">${esc(o)} — ${votes}</button>`;}).join(''):''}
-    ${s.mine?`<button class="small danger" onclick="post('/api/status/delete',{id:${s.id}}).then(loadStatus)">حذف حالتي</button>`:''}
+    <div class="row" style="flex-wrap:wrap">
+    ${s.mine?`<span class="muted">👁️ شافها ${s.views_count||0}</span>
+      <button class="small danger" onclick="post('/api/status/delete',{id:${s.id}}).then(loadStatus)">حذف حالتي</button>`
+      :`<button class="small ghost" onclick="reactStatus(${s.id},'❤️')">❤️</button>
+        <button class="small ghost" onclick="reactStatus(${s.id},'😂')">😂</button>
+        <button class="small ghost" onclick="replyStatus(${s.from},'${esc(s.from_name).replace(/'/g,'')}')">↩️ رد على الحالة</button>`}
+    ${Object.values(s.reactions||{}).length?`<span>${Object.values(s.reactions).join(' ')}</span>`:''}
+    </div>
     </div>`).join('')||'<p class="muted">لا حالات بعد</p>';
 }catch(e){}}
 async function postStatus(kind,data){
   try{await post('/api/status',{kind,body:$('statusText').value,
-    days:+$('statusDays').value,data:data||{}});
+    days:+$('statusDays').value,privacy:($('statusPrivacy')||{}).value,data:data||{}});
     $('statusText').value='';statusMsg('');loadStatus();alert('نُشرت الحالة ✅');}
   catch(e){statusMsg('');alert(e.message);}}
 async function postStatusPoll(){
@@ -1521,6 +1560,9 @@ async function postStatusPoll(){
   const opts=prompt('الخيارات مفصولة بفاصلة، مثال: نعم، لا');if(!opts)return;
   postStatus('poll',{options:opts.split(/[,،]/).map(x=>x.trim()).filter(Boolean)});}
 async function voteStatus(id,choice){await post('/api/status/vote',{id,choice});loadStatus();}
+async function reactStatus(id,emoji){await post('/api/status/react',{id,emoji});loadStatus();}
+async function replyStatus(uid,name){await openChat('u'+uid,name);
+  $('body').value='↩️ رداً على حالتك: ';composerInput();$('body').focus();}
 
 /* ---------- shorts ---------- */
 async function loadShorts(){try{
@@ -1615,7 +1657,7 @@ async function compressStatusVideo(file,duration){
 /* ---------- files / media ---------- */
 let filePurpose='';
 function pickFile(purpose){filePurpose=purpose;const f=$('fileInput');
-  f.accept=purpose.includes('Video')||purpose==='short'?'video/*':
+  f.accept=purpose==='chatGif'?'image/gif':purpose.includes('Video')||purpose==='short'?'video/*':
     purpose.includes('Image')||purpose==='avatar'||purpose==='chatCamera'?'image/*':'*/*';
   if(purpose==='chatCamera')f.setAttribute('capture','environment');
   else f.removeAttribute('capture');
@@ -1643,11 +1685,16 @@ $('fileInput').addEventListener('change',async e=>{
       if(file.size>4000000)return alert('الفيديو كبير على التجربة، جرّب ثوانٍ قليلة');
       await post('/api/shorts',{body:$('shortCaption').value,data:{url:await readAsDataURL(file)}});
       $('shortCaption').value='';loadShorts();alert('نُشر الفيديو ✅');}
+    else if(filePurpose==='chatGif'){
+      if(file.size>2000000)return alert('الـGIF كبير، جرّب أصغر');
+      sendKind('image','🎞️ GIF',{url:await readAsDataURL(file),name:file.name});}
     else if(filePurpose==='chatImage'||filePurpose==='chatCamera')
-      sendKind('image','🖼️ صورة',{url:await compressImage(file),name:file.name});
+      sendKind('image','🖼️ صورة',{url:await compressImage(file),name:file.name,
+        ...(viewOnceMode?{view_once:1}:{})});
     else if(filePurpose==='chatVideo'){
       if(file.size>4000000)return alert('الفيديو كبير، جرّب أقصر');
-      sendKind('video','🎥 فيديو',{url:await readAsDataURL(file),name:file.name});}
+      sendKind('video','🎥 فيديو',{url:await readAsDataURL(file),name:file.name,
+        ...(viewOnceMode?{view_once:1}:{})});}
     else if(filePurpose==='chatFile'){
       if(file.size>2000000)return alert('الملف كبير على التجربة (2MB تقريباً)');
       sendKind('file','📎 '+file.name,{url:await readAsDataURL(file),name:file.name});}
@@ -1655,6 +1702,8 @@ $('fileInput').addEventListener('change',async e=>{
 
 /* ---------- chat ---------- */
 async function openChat(key,name){
+  if(isChatLocked(key)&&!unlockedChats.has(key)){
+    if(!(await unlockChat(key)))return;}
   chat={key,name};burnCache={};replyTo=0;burnMode=false;lastMsgsSig='';updateBurnBtn();
   msgsStickBottom=true;show('chat');window.scrollTo(0,0);
   $('chatName').textContent=name;
@@ -1685,7 +1734,9 @@ function peerCard(u,note){
     <h3 style="margin:8px 0 2px">${esc(u.name||'')}</h3>
     <p class="muted">${u.online?'متصل الآن':(u.last_seen?'آخر ظهور '+timeStr(u.last_seen):'غير متصل')}</p></div>
     <p>👤 اسم المستخدم: <b dir="ltr">${u.username?'@'+esc(u.username):'ما سجّل اسم مستخدم'}</b></p>
-    <p>📞 رقم الهاتف: <b dir="ltr">${u.phone?esc(u.phone):'—'}</b></p>
+    ${u.about?`<p>💬 حول: ${esc(u.about)}</p>`:''}
+    <p>📞 رقم الهاتف: <b dir="ltr">${u.phone?esc(u.phone):'مخفي'}</b></p>
+    ${u.catalog_count?`<button class="ghost" onclick="viewCatalog(${u.id},'${esc(u.name||'').replace(/'/g,'')}')">🛍️ كتالوج ${esc(u.name||'')} (${u.catalog_count})</button>`:''}
     ${u.created?`<p>📅 تاريخ التسجيل: <b>${new Date(u.created).toLocaleDateString('ar')}</b></p>`:''}
     ${note?`<p class="muted">${esc(note)}</p>`:''}
     <p class="muted">هذه التفاصيل تطلع لك وحدك لأنك صاحب المحادثة معه، ولا تطلع لباقي المسجلين.</p>
@@ -1735,8 +1786,14 @@ function buildChatMenu(){
       ${c.following?'🔕 إلغاء متابعة القناة':'🔔 متابعة القناة'}</button>`:''}
     ${chat.key.startsWith('g')?`<button onclick="groupMembers()">👥 أعضاء المجموعة</button>
       <button onclick="leaveGroup()">🚪 مغادرة المجموعة</button>`:''}
+    <button onclick="pinnedMsgs()">📌 الرسائل المثبتة</button>
+    <button onclick="toggleChatLock()">${isChatLocked(chat.key)?'🔓 إلغاء قفل المحادثة':'🔐 قفل المحادثة برقم سري'}</button>
+    ${chat.key.startsWith('g')?`<button onclick="mentionMember()">＠ منشن عضو</button>
+      <button onclick="groupInvite()">🔗 رابط دعوة المجموعة</button>
+      <button onclick="joinGroupByCode()">انضم لمجموعة برابط</button>`:''}
     ${chat.key.startsWith('u')?`<button onclick="blockUser(${c.blocked?'false':'true'})">
-      ${c.blocked?'✅ فك الحظر':'🚫 حظر'}</button>`:''}
+      ${c.blocked?'✅ فك الحظر':'🚫 حظر'}</button>
+      <button onclick="reportUser()">⚠️ إبلاغ${c.blocked?'':' وحظر'}</button>`:''}
     <button onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
     <button onclick="backHome();openSettings()">⚙️ الإعدادات</button>`;}
 async function chatState(patch){
@@ -1768,9 +1825,19 @@ async function blockUser(block){
 async function groupMembers(){
   const d=await api('/api/messages?key='+chat.key);
   const users=await api('/api/users');
-  const p=$('picker');
-  p.innerHTML='<h4>👥 الأعضاء</h4>'+d.group.member_names.map(n=>`<p>${esc(n)}</p>`).join('')+
-    users.users.filter(u=>!d.group.members.includes(u.id)).map(u=>
+  const g=d.group,p=$('picker');
+  const ci=chatInfo(),cg=ci.group||{};
+  p.innerHTML=`<div class="sec-box"><h4>${esc(cg.avatar||'👥')} ${esc(g.name)}</h4>
+    ${cg.desc?`<p>${esc(cg.desc)}</p>`:''}
+    <p class="muted">${g.members.length} عضو — المشرفون: ${(cg.admins||[]).length}</p>
+    <button class="small ghost" onclick="editGroupInfo()">✏️ الوصف والصورة</button>
+    <button class="small ghost" onclick="groupInvite()">🔗 رابط الدعوة</button></div>
+    <h4>👥 الأعضاء</h4>`+
+    g.members.map((id,i)=>`<p>${esc(g.member_names[i]||'')}
+      ${(cg.admins||[]).includes(id)?' <b>مشرف</b>':''}
+      ${id!==me.id&&g.owner===me.id?`<button class="small ghost" onclick="groupAdmin(${id},${(cg.admins||[]).includes(id)})">${(cg.admins||[]).includes(id)?'إلغاء إشراف':'اجعله مشرفاً'}</button>
+      <button class="small danger" onclick="removeMember(${id})">إخراج</button>`:''}</p>`).join('')+
+    users.users.filter(u=>!g.members.includes(u.id)).map(u=>
       `<button class="ghost" onclick="addMember(${u.id})">➕ ${esc(u.name)}</button>`).join('')+
     '<button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
   p.classList.remove('hidden');
@@ -1784,7 +1851,11 @@ async function leaveGroup(){
   backHome();}
 function renderMsg(m){
   let inner='';
-  if(m.kind==='image')inner=`<img src="${m.data.url}">`;
+  if(m.view_once)inner=m.view_opened
+    ?'<div class="vo-btn">👁️ انفتحت مرة واحدة وخلاص</div>'
+    :(m.from===me.id?'<div class="vo-btn">👁️ عرض مرة واحدة — بانتظار فتحه</div>'
+      :`<button class="vo-btn" onclick="event.stopPropagation();openViewOnce(${m.id})">👁️ عرض مرة واحدة — اضغط للفتح</button>`);
+  else if(m.kind==='image')inner=`<img src="${m.data.url}">`;
   else if(m.kind==='video')inner=`<video src="${m.data.url}" controls playsinline></video>`;
   else if(m.kind==='voice')inner=`<audio src="${m.data.url}" controls></audio>`;
   else if(m.kind==='file')inner=`<a href="${m.data.url}" download="${esc(m.data.name||'file')}" style="color:#d4af37">${esc(m.body)}</a>`;
@@ -1803,7 +1874,7 @@ function renderMsg(m){
     ${m.reply_to?'<small>↩️ رد على رسالة</small>':''}${inner}
     ${reacts.length?`<div class="react">${reacts.join(' ')}</div>`:''}
     <span class="meta">${timeStr(m.created)}${m.edited?' (معدّلة)':''}${m.burn?' 🔥':''}
-    ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}
+    ${m.scheduled_at&&m.scheduled_at>Date.now()?' ⏰':''}${m.starred?' ⭐':''}${m.pinned?' 📌':''}
     ${m.from===me.id?`<span class="tick ${m.read?'read':''}">${(m.read||m.delivered)?'✓✓':'✓'}</span>`:''}</span></div>`;}
 const tempMsgs={};
 let lastMsgs=[], msgsStickBottom=true, lastMsgsSig='', loadMsgsBusy=false, loadMsgsAgain=false, lastKeyAt=0;
@@ -1833,7 +1904,7 @@ async function loadMsgs(){if(!chat)return;
   const box=$('msgs');
   // بصمة خفيفة: إذا الرسائل نفسها لا نعيد بناء DOM ولا نلمس مكان الكتابة
   const sig=chat.key+'|'+q+'|'+((d.state||{}).background||'')+'|'+
-    merged.map(m=>[m.id,m.edited||0,m.kind,m.read?1:0,m.delivered?1:0,m.starred?1:0,
+    merged.map(m=>[m.id,m.edited||0,m.kind,m.read?1:0,m.delivered?1:0,m.starred?1:0,m.pinned?1:0,m.view_opened?1:0,
       Object.keys(m.reactions||{}).length,
       m.data&&m.data.votes?Object.keys(m.data.votes).length:0].join(':')).join(',');
   if(sig===lastMsgsSig)return;
@@ -1982,6 +2053,8 @@ function attachMenu(){
     ${item('👤','جهة اتصال','sendContact()')}
     ${item('📊','استطلاع','pollMsg()')}
     ${item('⏰','جدولة','scheduleMsg()')}
+    ${item('🎞️','GIF',"pickFile('chatGif')")}
+    ${item('👁️','عرض مرة واحدة: <b id="voState">'+(viewOnceMode?'شغالة':'لا')+'</b>','toggleViewOnce()')}
     ${item('🔥','تختفي بعد القراءة: <b id="burnState">'+(burnMode?'شغالة':'لا')+'</b>','toggleBurn()')}
     ${item('✖️','إغلاق',"$('picker').classList.add('hidden')")}
     </div>`;
@@ -2025,6 +2098,7 @@ function msgMenu(id){
     <button class="small ghost" onclick="forwardMsg(${id})">➡️ تحويل</button>
     <button class="small ghost" onclick="saveMsg(${id})">💾 حفظ عندي</button>
     <button class="small ghost" onclick="starMsg(${id})">⭐ نجمة</button>
+    ${m.view_once?'':`<button class="small ghost" onclick="pinMsg(${id})">📌 ${m.pinned?'إلغاء التثبيت':'تثبيت'}</button>`}
     <button class="small ghost" onclick="translateMsg(${id})">🌐 ترجمة</button>
     <button class="small ghost" onclick="readMsg(${id})">🔊 اقرأها بصوت</button>
     ${m.from===me.id&&m.kind==='text'?`<button class="small ghost" onclick="editMsg(${id})">✏️ تعديل</button>`:''}
@@ -2637,10 +2711,196 @@ async function toggleCam(){if(!localStream)return;
   $('camBtn').classList.toggle('off',!t.enabled);
   $('camBtn').title=t.enabled?'الكاميرا':'الكاميرا مطفية';}
 
+/* ---------- v43: كل واتساب الممكن، مرتباً بأقسام ---------- */
+let viewOnceMode=false;const unlockedChats=new Set();
+function toggleViewOnce(){viewOnceMode=!viewOnceMode;
+  const el=$('voState');if(el)el.textContent=viewOnceMode?'شغالة':'لا';
+  alert(viewOnceMode?'👁️ الصورة/الفيديو الجاي عرض مرة واحدة':'أُطفئ عرض مرة واحدة');}
+async function openViewOnce(id){
+  try{const d=await post('/api/message/view-once',{id});
+    const p=$('picker');p.dataset.kind='viewonce';
+    p.innerHTML='<h4>👁️ عرض مرة واحدة</h4>'+
+      (d.kind==='video'?`<video src="${d.url}" controls autoplay playsinline style="max-width:100%;border-radius:12px"></video>`
+        :`<img src="${d.url}" style="max-width:100%;border-radius:12px">`)+
+      '<p class="muted">إذا سكّرتها ما تنفتح ثانية.</p>'+
+      '<button class="ghost" onclick="closeViewOnce()">إغلاق</button>';
+    p.classList.remove('hidden');lastMsgsSig='';loadMsgs();
+  }catch(e){alert(e.message);lastMsgsSig='';loadMsgs();}}
+function closeViewOnce(){const p=$('picker');p.innerHTML='';p.classList.add('hidden');}
+async function pinMsg(id){await post('/api/message/pin',{id});
+  $('msgActions').classList.add('hidden');lastMsgsSig='';loadMsgs();}
+function pinnedMsgs(){document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  const list=lastMsgs.filter(m=>m.pinned);
+  const p=$('picker');p.innerHTML='<h4>📌 الرسائل المثبتة</h4>'+
+    (list.map(m=>`<div class="card">${esc(m.body||m.kind)}<small class="muted"> ${esc(m.from_name)} ${timeStr(m.created)}</small></div>`).join('')
+     ||'<p class="muted">لا رسائل مثبتة. اضغط رسالة واختر 📌 تثبيت.</p>')+
+    '<button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
+  p.classList.remove('hidden');}
+async function reportUser(){document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  const reason=prompt('ليش تبلّغ عنه؟ اكتب السبب باختصار');if(reason==null)return;
+  const d=await post('/api/report',{user_id:+chat.key.slice(1),reason,block:true});
+  alert('وصل الإبلاغ لصاحب التطبيق ⚠️'+(d.blocked?' وحظرته عندك 🚫':''));
+  const c=await api('/api/chats');chatsCache=c.chats;buildChatMenu();}
+async function toggleHidePhone(on){await post('/api/profile',{hide_phone:!on});openSettings();}
+async function setStatusPrivacy(v){await post('/api/profile',{status_privacy:v});
+  alert('خصوصية الحالة: '+(v==='all'?'الكل':v==='none'?'لا أحد':'معارفي فقط')+' ✅');}
+/* قفل محلي برقم سري (تجزئة بسيطة على الجوال) + بصمة WebAuthn إن دُعمت */
+function pinHash(pin){let h=5381;const s='yy43:'+pin;
+  for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return 'h'+h;}
+function lockedChats(){try{return JSON.parse(localStorage.getItem('yy_locked_chats')||'{}');}catch(e){return{};}}
+function isChatLocked(key){return !!lockedChats()[key];}
+async function askPin(title){const pin=prompt(title+'\nاكتب رقماً سرياً من 4 أرقام على الأقل');
+  return pin&&pin.length>=4?pin:null;}
+async function toggleChatLock(){document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  const locks=lockedChats();
+  if(locks[chat.key]){const pin=await askPin('🔓 إلغاء قفل المحادثة');
+    if(!pin||pinHash(pin)!==locks[chat.key])return alert('الرقم غلط');
+    delete locks[chat.key];unlockedChats.add(chat.key);}
+  else{const pin=await askPin('🔐 قفل هذه المحادثة');
+    if(!pin)return;locks[chat.key]=pinHash(pin);unlockedChats.add(chat.key);
+    alert('انقفلت المحادثة 🔐 تفتح برقمك كل مرة تفتح التطبيق');}
+  localStorage.setItem('yy_locked_chats',JSON.stringify(locks));buildChatMenu();}
+async function unlockChat(key){
+  if(await tryBiometric()){unlockedChats.add(key);return true;}
+  const pin=await askPin('🔐 محادثة مقفلة');
+  if(pin&&pinHash(pin)===lockedChats()[key]){unlockedChats.add(key);return true;}
+  alert('الرقم غلط، المحادثة مقفلة 🔐');return false;}
+async function tryBiometric(){
+  try{if(!window.PublicKeyCredential||!localStorage.getItem('yy_bio_id'))return false;
+    if(!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()))return false;
+    const id=Uint8Array.from(atob(localStorage.getItem('yy_bio_id')),c=>c.charCodeAt(0));
+    await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(16)),
+      allowCredentials:[{type:'public-key',id}],userVerification:'required',timeout:30000}});
+    return true;}catch(e){return false;}}
+async function setAppLock(){
+  const cur=localStorage.getItem('yy_app_lock');
+  if(cur){const pin=await askPin('🔓 إطفاء قفل التطبيق');
+    if(!pin||pinHash(pin)!==cur)return alert('الرقم غلط');
+    localStorage.removeItem('yy_app_lock');localStorage.removeItem('yy_bio_id');
+    return alert('أُطفئ قفل التطبيق');}
+  const pin=await askPin('🔐 قفل التطبيق عند الفتح');
+  if(!pin)return;localStorage.setItem('yy_app_lock',pinHash(pin));
+  try{if(window.PublicKeyCredential&&
+      await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()){
+    const cred=await navigator.credentials.create({publicKey:{
+      challenge:crypto.getRandomValues(new Uint8Array(16)),
+      rp:{name:'يمن يو'},user:{id:crypto.getRandomValues(new Uint8Array(8)),
+        name:'yaman-you',displayName:'يمن يو'},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+      authenticatorSelection:{authenticatorAttachment:'platform',
+        userVerification:'required'},timeout:30000}});
+    if(cred)localStorage.setItem('yy_bio_id',
+      btoa(String.fromCharCode(...new Uint8Array(cred.rawId))));}}catch(e){}
+  alert('انقفل التطبيق 🔐'+(localStorage.getItem('yy_bio_id')?' وبصمتك مفعّلة':' — البصمة ما يدعمها هذا الجوال/التطبيق، الرقم السري يفتحه'));}
+async function appLockGate(){
+  const cur=localStorage.getItem('yy_app_lock');if(!cur||!token)return true;
+  if(await tryBiometric())return true;
+  for(let i=0;i<3;i++){const pin=await askPin('🔐 يمن يو مقفل');
+    if(pin&&pinHash(pin)===cur)return true;alert('الرقم غلط');}
+  logout();return false;}
+/* مجموعة: دعوة/منشن/وصف/مشرفون */
+async function groupInvite(){document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  const cg=(chatInfo().group)||{};
+  if(!cg.invite_code)return alert('افتح أعضاء المجموعة أولاً ثم رابط الدعوة');
+  const link=location.origin+'/?join='+cg.invite_code;
+  try{await navigator.clipboard.writeText(link);alert('نُسخ رابط الدعوة 🔗\n'+link);}
+  catch(e){prompt('انسخ رابط الدعوة',link);}}
+async function joinGroupByCode(){
+  const code=prompt('الصق رابط دعوة المجموعة أو رمزه');if(!code)return;
+  try{const d=await post('/api/groups/join',{code});
+    alert('دخلت مجموعة '+d.group.name+' ✅');openChat(d.key,d.group.name);}
+  catch(e){alert(e.message);}}
+async function mentionMember(){document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
+  const d=await api('/api/messages?key='+chat.key);
+  const p=$('picker');p.innerHTML='<h4>＠ منشن عضو</h4>'+
+    d.group.member_names.map(n=>`<button class="ghost" onclick="insertMention('${esc(n).replace(/'/g,'')}')">@${esc(n)}</button>`).join('')+
+    '<button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
+  p.classList.remove('hidden');}
+function insertMention(name){$('picker').classList.add('hidden');
+  $('body').value+='@'+name+' ';composerInput();$('body').focus();}
+async function editGroupInfo(){const cg=(chatInfo().group)||{};
+  const desc=prompt('وصف المجموعة',cg.desc||'');if(desc==null)return;
+  const avatar=prompt('صورة المجموعة — إيموجي واحد',cg.avatar||'👥');if(avatar==null)return;
+  await post('/api/groups/members',{group_id:+chat.key.slice(1),desc,avatar});
+  const c=await api('/api/chats');chatsCache=c.chats;groupMembers();}
+async function groupAdmin(id,isAdmin){
+  await post('/api/groups/members',{group_id:+chat.key.slice(1),
+    ...(isAdmin?{demote:id}:{promote:id})});
+  const c=await api('/api/chats');chatsCache=c.chats;groupMembers();}
+async function removeMember(id){if(!confirm('تخرجه من المجموعة؟'))return;
+  await post('/api/groups/members',{group_id:+chat.key.slice(1),remove:id});
+  const c=await api('/api/chats');chatsCache=c.chats;groupMembers();}
+/* كتالوج */
+async function myCatalog(){const d=await api('/api/catalog');
+  const p=$('panel');panel('<h3>🛍️ كتالوجي</h3>'+
+    (d.items.map((x,i)=>`<div class="card"><b>${esc(x.name)}</b> — ${esc(x.price)}<br>${esc(x.desc)}
+      <button class="small danger" onclick="delCatalogItem(${i})">حذف</button></div>`).join('')
+     ||'<p class="muted">لا منتجات بعد</p>')+
+    '<button onclick="addCatalogItem()">➕ منتج جديد</button>'+
+    '<button class="ghost" onclick="closePanel()">إغلاق</button>');}
+async function addCatalogItem(){const name=prompt('اسم المنتج/الخدمة');if(!name)return;
+  const price=prompt('السعر — مثال: 150 ريال')||'';
+  const desc=prompt('وصف قصير')||'';
+  const d=await api('/api/catalog');
+  await post('/api/catalog',{items:[...d.items,{name,price,desc}]});myCatalog();}
+async function delCatalogItem(i){const d=await api('/api/catalog');
+  d.items.splice(i,1);await post('/api/catalog',{items:d.items});myCatalog();}
+async function viewCatalog(uid,name){const d=await api('/api/catalog?user_id='+uid);
+  const p=$('picker');p.innerHTML='<h4>🛍️ كتالوج '+esc(name)+'</h4>'+
+    (d.items.map(x=>`<div class="card"><b>${esc(x.name)}</b> — ${esc(x.price)}<br>${esc(x.desc)}
+      <button class="small" onclick="orderCatalog(${uid},'${esc(name).replace(/'/g,'')}','${esc(x.name).replace(/'/g,'')}','${esc(x.price).replace(/'/g,'')}')">🛒 اطلب</button></div>`).join('')
+     ||'<p class="muted">الكتالوج فاضي</p>')+
+    '<button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
+  p.classList.remove('hidden');}
+async function orderCatalog(uid,name,item,price){$('picker').classList.add('hidden');
+  await openChat('u'+uid,name);
+  $('body').value='🛒 أطلب من كتالوجك: '+item+(price?' — '+price:'');
+  composerInput();$('body').focus();}
+/* نسخة احتياطية */
+async function exportBackup(){const d=await api('/api/backup');
+  const blob=new Blob([JSON.stringify(d,null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='yaman-you-backup.json';a.click();
+  alert('نزلت النسخة الاحتياطية 💾 '+d.messages.length+' رسالة. احفظ الملف عندك ولا ترسله لأحد.');}
+function importBackup(){const f=document.createElement('input');f.type='file';
+  f.accept='application/json';f.onchange=async()=>{try{
+    const d=JSON.parse(await f.files[0].text());
+    if(d.app!=='yaman-you'||!Array.isArray(d.messages))throw new Error('bad');
+    const lines=d.messages.slice(-200).map(m=>
+      '['+new Date(m.created).toLocaleString('ar')+'] '+m.from_name+': '+(m.body||m.kind));
+    await post('/api/messages',{key:'self',kind:'text',
+      body:'💾 نسخة احتياطية مستوردة ('+d.messages.length+' رسالة، آخر 200):\n'+lines.join('\n').slice(0,3800)});
+    alert('استُوردت إلى مراسلة نفسي 💾');openChat('self','مراسلة نفسي (المحفوظة)');
+  }catch(e){alert('الملف مو نسخة يمن يو صحيحة');}};f.click();}
+/* رابط مكالمة */
+async function createCallLink(kind){if(call)return alert('عندك مكالمة شغالة');
+  try{await getMedia(kind);
+    const d=await postRetry('/api/call/link',{kind},{timeout:30000});
+    call={...d.call,peerName:'رابط مكالمة',incoming:false};
+    showCall('🔗 رابط مكالمة','منتظر ينضم صاحبك… الرمز: '+d.code,false);
+    const link=location.origin+'/?call='+d.code;
+    try{await navigator.clipboard.writeText(link);}catch(e){}
+    alert('رابط المكالمة 🔗 نُسخ، ابعثه وابقَ هنا:\n'+link);
+    logCall('رابط مكالمة',kind,'صادرة');
+  }catch(e){cleanupCall();alert(e.message);}}
+async function joinCallLink(codeArg){if(call)return alert('عندك مكالمة شغالة');
+  const code=codeArg||prompt('الصق رابط المكالمة أو رمزه');if(!code)return;
+  try{const d=await postRetry('/api/call/join',{code},{timeout:30000});
+    await getMedia(d.call.kind);
+    call={...d.call,peerName:d.call.fromName||'مكالمة',incoming:false};
+    showCall(call.peerName,'جارٍ الاتصال…',false);
+    logCall(call.peerName,d.call.kind,'واردة');
+  }catch(e){cleanupCall();alert(e.message);}}
 applyLang();
 (async()=>{initPush();if(token){try{const d=await api('/api/me');me=d.user;
   if(me.theme==='light')document.body.classList.add('light');
-  showTab('chats');syncPhoneContacts(false);registerFcm();}catch(e){logout();}}})();
+  if(!(await appLockGate()))return;
+  showTab('chats');syncPhoneContacts(false);registerFcm();
+  const qs=new URLSearchParams(location.search);
+  if(qs.get('join')){try{const j=await post('/api/groups/join',{code:qs.get('join')});
+    openChat(j.key,j.group.name);}catch(e){alert(e.message);}}
+  if(qs.get('call'))joinCallLink(qs.get('call'));
+  }catch(e){logout();}}})();
 </script>
 </body>
 </html>

@@ -990,7 +990,7 @@ const server = http.createServer(async (req, res) => {
         if (c.status === 'ringing' && c.from !== meN.id &&
             c.participants.includes(meN.id) &&
             !c.accepted.includes(meN.id) && !c.rejected.includes(meN.id) &&
-            t - c.created < 60000) {
+            t - c.created < 120000) {
           incoming = { id: c.id, from_name: c.fromName, kind: c.kind,
             group_id: c.group_id || 0, created: c.created };
           break;
@@ -1831,7 +1831,7 @@ const server = http.createServer(async (req, res) => {
     if (P.startsWith('/api/call/')) {
       const t = now();
       for (const [id, c] of calls) {
-        if ((c.status === 'ringing' && t - c.created > 60000) || t - c.created > 3600000)
+        if ((c.status === 'ringing' && t - c.created > 120000) || t - c.created > 3600000)
           calls.delete(id);
       }
       while (signals.length && t - signals[0].created > 3600000) signals.shift();
@@ -1921,7 +1921,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=37', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=38', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#000000', theme_color: '#000000',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

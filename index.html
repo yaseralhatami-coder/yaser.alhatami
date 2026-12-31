@@ -474,7 +474,7 @@
   <h2 id="callTitle" style="color:#d4af37;margin:0"></h2>
   <div class="muted" id="callState"></div>
   <div id="callDuration" class="hidden">00:00</div>
-  <div id="callStage" class="hidden" onclick="swapCallView()">
+  <div id="callStage" class="hidden"><!-- v39: لمس الشاشة لا يبدّل، صورتك صغيرة دائماً إلا بزر تبديل -->
     <video id="remoteVideo" class="main-video" autoplay playsinline muted></video>
     <div class="tiles" id="remoteTiles"></div>
     <video id="localVideo" class="pip-video mirror" autoplay playsinline muted></video>
@@ -510,9 +510,12 @@ function syncCookie(){document.cookie=token
   :'hatami_session=; Path=/; Max-Age=0; Secure; SameSite=Lax';}
 syncCookie();
 const esc=s=>{const d=document.createElement('div');d.textContent=s??'';return d.innerHTML;};
-async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{'Content-Type':'application/json',
+async function api(p,opt={}){const ctl=new AbortController();
+  const to=setTimeout(()=>ctl.abort(),opt.timeout||20000);
+  try{const r=await fetch(p,{...opt,signal:ctl.signal,headers:{'Content-Type':'application/json',
   ...(token?{Authorization:'Bearer '+token}:{})}});const d=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(d.error||'حدث خطأ');return d;}
+  finally{clearTimeout(to);}}
 const post=(p,body)=>api(p,{method:'POST',body:JSON.stringify(body||{})});
 const timeStr=t=>new Date(t).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'});
 function listTime(t){const d=new Date(t),n=new Date();
@@ -1163,7 +1166,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=38');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=39');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1887,8 +1890,10 @@ const ICE={iceServers:[
   // TURN عام للتجربة (Open Relay) — قد يتوقف أو يمتلئ، ليس مضموناً للإنتاج
   {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
   {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
-  {urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'}],
-  iceCandidatePoolSize:4};
+  {urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:80?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}],
+  iceCandidatePoolSize:8};
 let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
 let camFacing='user',callSwapped=false,switchingCam=false;
 /* v24: مشاركة الشاشة تستبدل مسار الكاميرا عند الطرف الثاني وترجع له
@@ -1957,7 +1962,10 @@ async function resendMyVideo(pid){
 function startCallPoll(){if(callTimer||!token)return;pollCalls();
   callTimer=setInterval(pollCalls,1200);}
 async function pollCalls(){if(!token||pollBusy)return;pollBusy=true;try{
-  const d=await api('/api/call/poll?since='+signalSince);
+  const d=await api('/api/call/poll?since='+signalSince,{timeout:10000});
+  // v39: السيرفر أعيد تشغيله وعدّاد الإشارات رجع للخلف، فإشاراتنا
+  // الجديدة أرقامها أصغر من signalSince وكانت تضيع للأبد (جارٍ الاتصال)
+  if(d.seq<signalSince){signalSince=0;pollBusy=false;return pollCalls();}
   // v38: مكالمة اختفت من السيرفر (انتهت مهلة الرنين/أنهاها الطرف الثاني
   // وحُذفت) كانت تبقى ترن عندنا وتمنع أي مكالمة جديدة من الفتح
   if(call&&!d.calls.some(c=>c.id===call.id)&&
@@ -1990,7 +1998,7 @@ async function onCallState(c){
       // نعيد العرض كل 5 ثوانٍ حتى يصل رد الطرف الثاني
       if(!pcs[pid])await makeOffer(pid);
       else if(!pcs[pid].remoteDescription&&
-              Date.now()-(lastOfferAt[pid]||0)>5000)await makeOffer(pid);
+              Date.now()-(lastOfferAt[pid]||0)>8000)await makeOffer(pid);
     }
     if(c.status==='rejected'&&!c.group_id){stopRingtone();
       $('callState').textContent='رفض المكالمة';setTimeout(cleanupCall,1500);}
@@ -2001,6 +2009,8 @@ async function onSignal(s){
   if(!call||s.callId!==call.id)return;
   const pid=s.from;
   if(s.type==='video-retry'){await resendMyVideo(pid);return;}
+  if(s.type==='ice-restart-req'){ // v39: الطرف الثاني علّق في فحص الشبكة
+    if(isCallLeader(pid))await makeOffer(pid,true);return;}
   if(s.type==='offer'){
     if(!localStream){try{await getMedia(call.kind);}catch(e){}}
     await ensurePc(pid);
@@ -2013,6 +2023,8 @@ async function onSignal(s){
     const ans=await pcs[pid].createAnswer();
     await pcs[pid].setLocalDescription(ans);
     await sendSignal('answer',ans,pid);
+    diag('وصل عرض الطرف الثاني، أفحص الشبكة…');
+    scheduleIceRestart(pid,12000); // v39: فحص الشبكة لا يعلّق للأبد
     if($('callState').textContent.indexOf('متصل')<0)
       $('callState').textContent='جارٍ الاتصال…';}
   else if(s.type==='answer'&&pcs[pid]){
@@ -2020,14 +2032,20 @@ async function onSignal(s){
     await pcs[pid].setRemoteDescription(s.data);
     for(const i of pendingIce[pid]||[])await pcs[pid].addIceCandidate(i).catch(()=>{});
     pendingIce[pid]=[];
+    diag('وصل رد الطرف الثاني، أفحص الشبكة…');
+    scheduleIceRestart(pid,12000); // v39
     if($('callState').textContent.indexOf('متصل')<0)
       $('callState').textContent='جارٍ الاتصال…';}
   else if(s.type==='ice'){
     if(pcs[pid]&&pcs[pid].remoteDescription)
       await pcs[pid].addIceCandidate(s.data).catch(()=>{});
     else (pendingIce[pid]=pendingIce[pid]||[]).push(s.data);}}
-function sendSignal(type,data,to){return post('/api/call/signal',
-  {callId:call.id,type,data,to});}
+async function sendSignal(type,data,to){const cid=call&&call.id;
+  for(let i=0;i<3;i++){try{return await post('/api/call/signal',
+    {callId:cid,type,data,to});}
+  catch(e){if(!call||call.id!==cid)throw e;
+    await new Promise(r=>setTimeout(r,800*(i+1)));}}
+  throw new Error('signal');}
 /* v20: الكاميرا ببدائل متدرجة — بعض الجوالات ترفض قيود الحجم/الاتجاه
    فترجع خطأ والكاميرا ما تشتغل أبداً. نجرب من الأخف للأخف، ولو رُفض
    إذن الكاميرا تكمل المكالمة صوتاً مع رسالة واضحة وزر كاميرا يعيد المحاولة */
@@ -2185,7 +2203,8 @@ async function ensurePc(pid){
         if(!v){v=document.createElement('video');v.id='tile-'+pid;
           $('remoteTiles').appendChild(v);}
         v.srcObject=only;playVideoEl(v);
-      }else{$('remoteVideo').srcObject=only;playVideoEl($('remoteVideo'));}}
+      }else{$('remoteVideo').srcObject=only;playVideoEl($('remoteVideo'));
+        callSwapped=false;applyCallView();}} // v39: صورته كبيرة وصورتك صغيرة
     playRemote(false);startVideoWatch();
     diag('وصل '+(e.track.kind==='audio'?'صوت':'فيديو')+' الطرف الثاني');};
   pc.onnegotiationneeded=()=>{if(call&&isCallLeader(pid)&&
@@ -2198,6 +2217,7 @@ async function ensurePc(pid){
     if(st==='connected'||st==='completed'){
       iceRestartN[pid]=0;clearTimeout(iceRestartT[pid]);
       $('callState').textContent='متصل ✅';stopRingtone();playRemote(false);
+      callSwapped=false;applyCallView();diag(''); // v39: صورتك صغيرة
       attachLocalVideo();startVideoWatch();startCallClock();}
     else if(st==='checking'||st==='new')
       $('callState').textContent='جارٍ الاتصال…';
@@ -2216,6 +2236,7 @@ async function makeOffer(pid,restart){const pc=await ensurePc(pid);
     const offer=await pc.createOffer(restart?{iceRestart:true}:{});
     await pc.setLocalDescription(offer);
     await sendSignal('offer',offer,pid);
+    scheduleIceRestart(pid,15000); // v39: لو علّق الفحص نعيد الاتصال
     if($('callState').textContent.indexOf('متصل')<0)
       $('callState').textContent='جارٍ الاتصال…';
   }catch(e){diag('تعثر بدء الاتصال، أعيد المحاولة…');
@@ -2239,7 +2260,7 @@ function scheduleIceRestart(pid,delay){
     const iLead=call.from===me.id||
       accepted.indexOf(me.id)<accepted.indexOf(pid);
     if(iLead)await makeOffer(pid,true);
-    else if(pcs[pid].restartIce)try{pcs[pid].restartIce();}catch(e){}
+    else sendSignal('ice-restart-req',{},pid).catch(()=>{}); // v39
     scheduleIceRestart(pid,6000);
   },delay);}
 function capVideoBitrate(pc){try{

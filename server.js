@@ -1504,7 +1504,7 @@ const server = http.createServer(async (req, res) => {
         created: now(), read_by: [], delivered_by: [], reply_to: +b.reply_to || 0, edited: 0,
         deleted: 0, burn: b.burn ? 1 : 0, burn_seen_by: [],
         scheduled_at: +b.scheduled_at || 0, reactions: {}, starred: [],
-        disappear_at: 0 };
+        disappear_at: 0, client_id: String(b.client_msg_id || '').slice(0, 64) };
       if (key === 'channel') m.channel = 1;
       else if (key === 'self') m.to = fromId;
       else if (key.startsWith('g')) m.group_id = +key.slice(1);
@@ -1538,6 +1538,12 @@ const server = http.createServer(async (req, res) => {
       }
       if (!String(b.body || '').trim() && !b.data)
         return send(res, 400, { error: 'اكتب رسالة' });
+      // v41: إعادة الإرسال بعد صحوة السيرفر بنفس رقم العميل لا تكرر الرسالة
+      const cid = String(b.client_msg_id || '').slice(0, 64);
+      if (cid) {
+        const dup = S.messages.find(x => x.from === me.id && x.client_id === cid);
+        if (dup) return send(res, 200, { message: pubMsg(dup, me.id), duplicate: true });
+      }
       let m;
       try { m = makeMessage(me.id, key, b); }
       catch (e) { return send(res, 413, { error: e.message }); }
@@ -1853,9 +1859,19 @@ const server = http.createServer(async (req, res) => {
             return send(res, 403, { error: 'الطرف الثاني في وضع الطيران ✈️' });
           participants = [me.id, other.id];
         }
+        // v41: إعادة طلب البدء بعد صحوة السيرفر بنفس رقم العميل ترجع
+        // نفس المكالمة، فلا رنين مكرر عند الطرف الثاني
+        const ccid = String(b.client_call_id || '').slice(0, 64);
+        if (ccid) {
+          const dup = [...calls.values()].find(c => c.from === me.id &&
+            c.client_call_id === ccid && c.status !== 'ended' &&
+            c.status !== 'rejected');
+          if (dup) return send(res, 200, { call: dup, duplicate: true });
+        }
         const call = { id: crypto.randomBytes(8).toString('hex'), from: me.id,
           fromName: me.name, participants, kind, status: 'ringing',
-          group_id: +b.group_id || 0, created: t, accepted: [me.id], rejected: [] };
+          group_id: +b.group_id || 0, created: t, accepted: [me.id], rejected: [],
+          client_call_id: ccid };
         calls.set(call.id, call); bump();
         pushNotify(participants.filter(id => id !== me.id),
           '📞 مكالمة واردة من ' + me.name,
@@ -1921,7 +1937,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=40', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=41', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#0b141a', theme_color: '#075e54',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

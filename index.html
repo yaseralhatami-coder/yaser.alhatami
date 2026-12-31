@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -671,9 +671,26 @@ async function api(p,opt={}){const ctl=new AbortController();
   const to=setTimeout(()=>ctl.abort(),opt.timeout||20000);
   try{const r=await fetch(p,{...opt,signal:ctl.signal,headers:{'Content-Type':'application/json',
   ...(token?{Authorization:'Bearer '+token}:{})}});const d=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(d.error||'حدث خطأ');return d;}
+  if(!r.ok){const e=new Error(d.error||'حدث خطأ');e.status=r.status;throw e;}return d;}
+  catch(e){if(e&&e.status)throw e;
+    // v41: انقطاع/مهلة (السيرفر المجاني نائم ويصحى) ليست خطأ حساب
+    const err=new Error('الاتصال بطيء أو السيرفر يصحى الآن، أعيد المحاولة…');
+    err.status=0;throw err;}
   finally{clearTimeout(to);}}
-const post=(p,body)=>api(p,{method:'POST',body:JSON.stringify(body||{})});
+const post=(p,body,opt)=>api(p,{method:'POST',body:JSON.stringify(body||{}),...(opt||{})});
+/* v41: إعادة تلقائية عند نوم السيرفر/انقطاع الشبكة فقط (لا عند خطأ
+   واضح مثل الحظر/وضع الطيران). آمنة لأن الإرسال/المكالمة برقم عميل
+   واحد، فالسيرفر لا يكرر الرسالة ولا المكالمة لو وصل الطلب الأول. */
+async function postRetry(p,body,opt={}){
+  const tries=opt.tries||4;let lastErr=null;
+  for(let i=0;i<tries;i++){
+    try{return await post(p,body,{timeout:opt.timeout||30000});}
+    catch(e){lastErr=e;
+      if(e.status&&e.status<500)throw e;
+      if(i<tries-1){if(opt.onWait)opt.onWait(i+1);
+        await new Promise(r=>setTimeout(r,[2000,5000,10000,20000][i]||20000));}}}
+  throw lastErr;}
+const clientId=pre=>pre+Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 const timeStr=t=>new Date(t).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'});
 function listTime(t){const d=new Date(t),n=new Date();
   const sameDay=d.toDateString()===n.toDateString();
@@ -927,7 +944,7 @@ function startPresence(){if(presenceTimer||!token)return;
   presencePing();presenceTimer=setInterval(presencePing,5000);startWait();}
 async function startWait(){if(waitRunning||!token)return;waitRunning=true;
   while(token){try{
-    const d=await post('/api/wait',{since:waitVersion});
+    const d=await post('/api/wait',{since:waitVersion},{timeout:30000}); // v41: أطول من انتظار السيرفر (20ث) حتى لا ينقطع كل مرة
     if(d.version)waitVersion=d.version;
     if(d.changed){pollCalls(); // v38: المكالمة تُفحص حتى والتطبيق مخفي
       if(!document.hidden){
@@ -1008,7 +1025,8 @@ function chatSearchInput(){clearTimeout(chatSearchTimer);
   chatSearchTimer=setTimeout(()=>{lastMsgsSig='';loadMsgs();},350);}
 
 /* ---------- chats list ---------- */
-async function loadChats(){try{
+let loadChatsBusy=false;
+async function loadChats(){if(loadChatsBusy)return;loadChatsBusy=true;try{
   const d=await api('/api/chats');chatsCache=d.chats;
   $('airplaneBanner').classList.toggle('hidden',!d.airplane);
   $('airplaneBtn').textContent=d.airplane?'✈️ إطفاء وضع الطيران':'✈️ وضع الطيران';
@@ -1037,7 +1055,8 @@ async function loadChats(){try{
   $('chats').innerHTML=active.map(render).join('')+
     (arch.length?`<h4>🗄️ المؤرشفة</h4>`+arch.map(render).join(''):'')||
     `<p class="muted">${chatFilterKind==='all'?'لا أحد بعد':'لا محادثات هنا'}</p>`;
-}catch(e){if(token)logout();}}
+}catch(e){if(token&&e.status===401)logout(); /* v41: نوم السيرفر لا يخرّجك من حسابك */}
+  finally{loadChatsBusy=false;}}
 function newChat(){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
   panel(`<h3>✏️ محادثة جديدة</h3>
@@ -1336,7 +1355,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=40');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=41');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1829,8 +1848,10 @@ function typing(){ // مؤجل: يرسل بعد توقف، ومرة كل 5 ثو�
     lastTyping=Date.now();
     post('/api/typing',{key:chat.key}).catch(()=>{});}},1200);}
 async function sendKind(kind,body,data,extra){
-  try{await post('/api/messages',{key:chat.key,kind,body,data,
-    reply_to:replyTo,burn:burnMode,...(extra||{})});
+  const cid=clientId('m');
+  try{await postRetry('/api/messages',{key:chat.key,kind,body,data,
+    reply_to:replyTo,burn:burnMode,client_msg_id:cid,...(extra||{})},
+    {timeout:45000}); // v41: صوت/صورة لا تضيع لو السيرفر نائم
     replyTo=0;$('replyBar').classList.add('hidden');msgsStickBottom=true;loadMsgs();beepSend();
     return true;
   }catch(e){alert(e.message);return false;}}
@@ -1842,13 +1863,30 @@ function beepSend(){try{audioCtx=audioCtx||new (window.AudioContext||window.webk
 /* v20: إرسال فوري متفائل — الرسالة تطلع عندك لحظتها، والكيبورد يبقى
    مفتوحاً والتركيز في مكان الكتابة، وزر الإرسال ما يعلّق ولا يسرق التركيز */
 let tempSeq=0,lastSendAt=0;
+function deliverTemp(tid,div){const t=tempMsgs[tid];if(!t)return;
+  const meta=div.querySelector('.meta');
+  const slow=setTimeout(()=>{if(meta&&tempMsgs[tid])
+    meta.textContent='⏳ جارٍ الإرسال… السيرفر يصحى';},4000);
+  postRetry('/api/messages',{key:t.key,kind:'text',body:t.body,
+    reply_to:t.reply_to,burn:t.burn,client_msg_id:t.cid},{timeout:30000})
+    .then(()=>{clearTimeout(slow);
+      if(chat&&chat.key===t.key){replyTo=0;$('replyBar').classList.add('hidden');}
+      delete tempMsgs[tid];beepSend();lastMsgsSig='';
+      if(chat&&chat.key===t.key)loadMsgs();})
+    .catch(e=>{clearTimeout(slow);
+      div.innerHTML=esc(t.body).replace(/\n/g,'<br>')+
+        '<span class="meta" style="color:#e74c3c">ما وصلت ❌ اضغط لإعادة الإرسال</span>';
+      div.onclick=()=>{div.onclick=null;
+        div.innerHTML=esc(t.body).replace(/\n/g,'<br>')+
+          '<span class="meta">⏳ جارٍ الإرسال…</span>';
+        deliverTemp(tid,div);};});}
 function sendMsg(){const b=$('body'),body=b.value.trim();if(!body||!chat)return;
   lastSendAt=Date.now(); // v38: ضغطة الإرسال نفسها لا تشغّل الميكروفون تحتها
   b.value='';b.style.height='';clearTimeout(typingTimer);
   composerHas=false;$('sendBtn').classList.add('hidden');
   $('micBtn').classList.remove('hidden');
   const tid='tmp'+(++tempSeq);
-  tempMsgs[tid]={body,key:chat.key,reply_to:replyTo,burn:burnMode};
+  tempMsgs[tid]={body,key:chat.key,reply_to:replyTo,burn:burnMode,cid:clientId('m')};
   const box=$('msgs');
   if(box.querySelector('p.muted'))box.innerHTML='';
   const div=document.createElement('div');
@@ -1857,15 +1895,7 @@ function sendMsg(){const b=$('body'),body=b.value.trim();if(!body||!chat)return;
     '<span class="meta">'+timeStr(Date.now())+' ⏳</span>';
   box.appendChild(div);box.scrollTop=box.scrollHeight;msgsStickBottom=true;
   try{b.focus({preventScroll:true});}catch(e){b.focus();}
-  post('/api/messages',{key:chat.key,kind:'text',body,
-    reply_to:replyTo,burn:burnMode}).then(()=>{
-      replyTo=0;$('replyBar').classList.add('hidden');
-      delete tempMsgs[tid];beepSend();lastMsgsSig='';loadMsgs();
-    }).catch(()=>{
-      div.innerHTML=esc(body).replace(/\n/g,'<br>')+
-        '<span class="meta" style="color:#e74c3c">ما وصلت ❌ اضغط لإعادة الإرسال</span>';
-      div.onclick=()=>{div.remove();const t=tempMsgs[tid];delete tempMsgs[tid];
-        if(t&&chat&&chat.key===t.key){$('body').value=t.body;sendMsg();}};});}
+  deliverTemp(tid,div);}
 $('body').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMsg();}});
 let composerHas=null,composerRaf=0,composerLines=1;
@@ -1889,7 +1919,8 @@ function updateBurnBtn(){const el=$('burnState');
 async function scheduleMsg(){
   const mins=prompt('بعد كم دقيقة توصل الرسالة؟ اكتب الرقم');if(!mins)return;
   const body=$('body').value.trim()||prompt('اكتب الرسالة المجدولة');if(!body)return;
-  $('body').value='';
+  $('body').value='';composerHas=false;$('sendBtn').classList.add('hidden');
+  $('micBtn').classList.remove('hidden');
   $('picker').classList.add('hidden');
   await sendKind('text',body,{},{scheduled_at:Date.now()+ (+mins)*60000});
   alert('جُدولت ⏰ توصل بعد '+mins+' دقيقة إذا كان السيرفر صاحياً');}
@@ -1908,7 +1939,7 @@ function emojiPicker(){
   const stickers=['الحطامي ✦','يا هلا والله','تمام ✅','إن شاء الله','ما شاء الله','الله يبارك','وحشتنا','سلامتك','مبروك 🎉','شكراً لك','على راسي','أبشر'];
   const p=$('picker');
   p.innerHTML='<div class="grid">'+emojis.map(e=>
-    `<button onclick="$('body').value+='${e}';$('body').focus()">${e}</button>`).join('')+
+    `<button onclick="$('body').value+='${e}';composerInput();$('body').focus()">${e}</button>`).join('')+
     '</div><h4>ملصقات عربية</h4><div class="stickers">'+stickers.map(s=>
     `<button onclick="sendKind('sticker','${s}',{});$('picker').classList.add('hidden')">${s}</button>`).join('')+
     '</div><button class="ghost" onclick="$(\'picker\').classList.add(\'hidden\')">إغلاق</button>';
@@ -2138,7 +2169,7 @@ async function pollCalls(){if(!token||pollBusy)return;pollBusy=true;try{
   if(d.seq<signalSince){signalSince=0;pollBusy=false;return pollCalls();}
   // v38: مكالمة اختفت من السيرفر (انتهت مهلة الرنين/أنهاها الطرف الثاني
   // وحُذفت) كانت تبقى ترن عندنا وتمنع أي مكالمة جديدة من الفتح
-  if(call&&!d.calls.some(c=>c.id===call.id)&&
+  if(call&&call.id&&!d.calls.some(c=>c.id===call.id)&&
      !Object.values(pcs).some(pc=>['connected','completed'].includes(pc.iceConnectionState))){
     const wasIncoming=call.incoming;stopRingtone();
     $('callState').textContent=wasIncoming?'فاتتك المكالمة':'ما ردّ، انتهت المكالمة';
@@ -2212,7 +2243,7 @@ async function onSignal(s){
     else (pendingIce[pid]=pendingIce[pid]||[]).push(s.data);}}
 async function sendSignal(type,data,to){const cid=call&&call.id;
   for(let i=0;i<3;i++){try{return await post('/api/call/signal',
-    {callId:cid,type,data,to});}
+    {callId:cid,type,data,to},{timeout:15000});}
   catch(e){if(!call||call.id!==cid)throw e;
     await new Promise(r=>setTimeout(r,800*(i+1)));}}
   throw new Error('signal');}
@@ -2449,26 +2480,38 @@ function showCall(name,state,incoming){
   $('callState').textContent=state;
   $('incomingBtns').classList.toggle('hidden',!incoming);
   $('inCallBtns').classList.toggle('hidden',incoming);}
+let callStartGen=0;
 async function startCall(kind){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
   if(call)return alert('عندك مكالمة شغالة');
+  const gen=++callStartGen;
   try{await getMedia(kind);
-    const body={kind};
+    if(gen!==callStartGen)return;
+    const body={kind,client_call_id:clientId('c')};
     if(chat.key.startsWith('g'))body.group_id=+chat.key.slice(1);
     else body.to=+chat.key.slice(1);
-    const d=await post('/api/call/start',body);
+    // v41: الشاشة تطلع فوراً وطلب البدء يُعاد لو السيرفر نائم،
+    // بنفس رقم العميل فلا تتكرر المكالمة ولا يرن مرتين
+    call={id:'',kind,peerName:chat.name,incoming:false,accepted:[me.id],
+      participants:[],group_id:body.group_id||0};
+    showCall(chat.name,'جارٍ الاتصال… أصحّي السيرفر',false);
+    const d=await postRetry('/api/call/start',body,{timeout:30000});
+    if(gen!==callStartGen){ // أنهاها وهو ينتظر صحوة السيرفر
+      post('/api/call/end',{callId:d.call.id}).catch(()=>{});return;}
     call={...d.call,peerName:chat.name,incoming:false};
     showCall(chat.name,body.group_id?'مكالمة جماعية… يرنّ عند الأعضاء':'يرنّ… انتظر يقبل',false);
     startRingtone('outgoing');logCall(chat.name,kind,'صادرة');
-  }catch(e){cleanupCall();alert(e.message);}}
+  }catch(e){if(gen===callStartGen){cleanupCall();alert(e.message);}}}
 async function answerCall(accept){stopRingtone();
-  try{if(accept)await getMedia(call.kind);
-    await post('/api/call/respond',{callId:call.id,accept});
-    if(accept)showCall(call.peerName,'جارٍ الاتصال…',false);else cleanupCall();
+  try{if(accept){await getMedia(call.kind);
+      showCall(call.peerName,'جارٍ الاتصال…',false);}
+    // v41: الرد يُعاد لو السيرفر نائم (الرد نفسه لا يتكرر في السيرفر)
+    await postRetry('/api/call/respond',{callId:call.id,accept},{timeout:30000});
+    if(!accept)cleanupCall();
   }catch(e){cleanupCall();alert(e.message);}}
 async function endCall(){const id=call&&call.id;cleanupCall();
   if(id)post('/api/call/end',{callId:id}).catch(()=>{});}
-function cleanupCall(){stopRingtone();call=null;pendingIce={};
+function cleanupCall(){callStartGen++;stopRingtone();call=null;pendingIce={};
   Object.values(iceRestartT).forEach(clearTimeout);
   iceRestartT={};iceRestartN={};offerBusy={};lastOfferAt={};
   remoteVideoTracks={};videoRetryN={};videoBlackSince=0;stopVideoWatch();

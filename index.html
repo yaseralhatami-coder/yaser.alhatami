@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>دردشة الحطامي</title>
 <link rel="manifest" href="/manifest.webmanifest?v=19">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#075e54">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -295,6 +295,156 @@
   .avatar.avfx-shine::after{animation:avfxShine 3.2s ease-in-out infinite!important}
   .avatar.avfx-ring::before{animation:avfxSpin 9s linear infinite!important}
   .chatbar .avatar.avfx-shine::after{inset:0}
+
+  /* v40: تصميم أخضر غامق مثل لقطات «يمن يو» — قائمة ومحادثة،
+     بلا تغيير أي ميزة. طبقة ألوان فوق v39 فقط. */
+  :root{--yy-bg:#0b141a;--yy-panel:#111b21;--yy-panel2:#1f2c34;
+    --yy-head1:#075e54;--yy-head2:#128c7e;--yy-accent:#00a884;
+    --yy-bright:#25d366;--yy-text:#e9edef;--yy-muted:#8696a0;
+    --yy-me:#005c4b;--yy-in:#1f2c34;--yy-line:#1c2a32}
+  body{background:var(--yy-bg);color:var(--yy-text)}
+  header{background:linear-gradient(135deg,var(--yy-head1),var(--yy-head2));
+    border-bottom:0;padding:16px 12px}
+  header h1{color:#fff} header small{color:#d7f5ec}
+  main{padding-top:0}
+  input,textarea,select{background:var(--yy-panel2);border:1px solid transparent;color:var(--yy-text)}
+  input::placeholder,textarea::placeholder{color:var(--yy-muted)}
+  button{background:var(--yy-accent);color:#fff}
+  button.ghost{background:transparent;color:var(--yy-bright);border:1px solid var(--yy-accent)}
+  .card{background:var(--yy-panel);border:1px solid var(--yy-line)}
+  .user{background:var(--yy-panel);border:1px solid var(--yy-line)}
+  .muted{color:var(--yy-muted)}
+  .badge{background:var(--yy-bright);color:#0b141a}
+  .menu{background:#233138;border:0;box-shadow:0 8px 28px rgba(0,0,0,.55)}
+  .menu button{background:transparent;color:var(--yy-text)}
+  .menu button:active{background:#2a3942}
+  .grid button,.stickers button{background:var(--yy-panel2);color:var(--yy-text)}
+  .sec-title{color:var(--yy-text)}
+  .status-ring{border-color:var(--yy-accent);background:var(--yy-panel2)}
+  .attach-grid .ic{background:var(--yy-panel2)}
+  .eye button{color:var(--yy-bright)}
+  .auth-row label{color:var(--yy-muted)}
+  /* رأس القائمة: شريط أخضر كامل العرض مثل اللقطة */
+  .wa-head{background:linear-gradient(120deg,var(--yy-head1),var(--yy-head2));
+    margin:0 -12px;padding:16px 16px 14px}
+  .wa-head h2{color:#fff;font-size:27px;font-weight:800}
+  .wa-head button{color:#fff}
+  #home .wa-head,#updatesSec .wa-head,#communitiesSec .wa-head,#callsSec .wa-head{
+    margin-top:0}
+  .wa-search{background:var(--yy-panel2);border:0;border-radius:28px;
+    padding:2px 16px;margin:12px 0 4px;color:var(--yy-muted)}
+  .wa-search input{color:var(--yy-text)}
+  /* شرائح تصفية مثل اللقطة: الكل/غير مقروءة/المجموعات/المفضلة */
+  .yy-chips{display:flex;gap:8px;padding:10px 2px 6px;overflow-x:auto;
+    scrollbar-width:none}
+  .yy-chips::-webkit-scrollbar{display:none}
+  .yy-chip{width:auto;flex:0 0 auto;margin:0;padding:8px 18px;border-radius:999px;
+    background:var(--yy-panel2);color:var(--yy-muted);font-size:15px;font-weight:600}
+  .yy-chip.on{background:var(--yy-accent);color:#fff}
+  /* صفوف المحادثات */
+  .wa-row{gap:13px;padding:12px 6px;border-bottom:1px solid var(--yy-line)}
+  .wa-row:active{background:#182229}
+  .avatar{width:56px;height:56px;flex-basis:56px;background:#128c7e;color:#fff;
+    font-weight:700}
+  .avatar .pres{background:var(--yy-bright);border-color:var(--yy-bg)}
+  .wa-name{color:var(--yy-text);font-size:17px}
+  .wa-last{color:var(--yy-muted)}
+  .wa-time{color:var(--yy-muted)}
+  .wa-time.unread{color:var(--yy-bright)}
+  .wa-badge{background:var(--yy-bright);color:#0b141a}
+  .tick{color:var(--yy-muted)}
+  #fabNew{background:var(--yy-accent)!important;color:#fff!important;
+    border-radius:18px!important;bottom:104px!important}
+  /* شريط التبويبات السفلي */
+  .tabs{background:var(--yy-panel);border-top:1px solid var(--yy-line);
+    padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+  .tabs button{color:var(--yy-muted);border-radius:999px;margin:2px}
+  .tabs button.on{color:#fff;background:#0a3d2e}
+  .tabs button.on .tic{color:var(--yy-bright)}
+  /* المحادثة: رأس أخضر غامق كامل العرض */
+  #chat:not(.hidden){background:var(--yy-bg)}
+  #chat .chatbar{background:linear-gradient(120deg,#0d3b31,#0a2e27);
+    border:0;border-radius:0;margin:-8px -12px 0;padding:10px 12px}
+  .chatbar .who{color:#fff}
+  #chatName{color:#fff;font-size:17px}
+  #chatStatus{color:#7fd8b8!important}
+  .chatbar .iconbtn{color:#2ee6a8}
+  .chatbar>button.ghost{background:transparent;border:0;color:#fff}
+  .chatbar .avatar{width:44px;height:44px;min-width:44px;max-width:44px;
+    min-height:44px;max-height:44px;flex-basis:44px}
+  /* خلفية الرسائل + فقاعات مثل اللقطة */
+  #msgs{border-radius:0;background-image:radial-gradient(rgba(255,255,255,.028) 1px,transparent 1.4px);
+    background-size:22px 22px}
+  .bg1{background-color:var(--yy-bg)}
+  #msgs::before{opacity:.06}
+  .m{background:var(--yy-in);color:var(--yy-text);border-radius:12px;
+    padding:9px 12px 7px;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+  .m.me{background:var(--yy-me);color:#e7ffdb}
+  .m small,.m .meta{color:#a9c6bb}
+  .m:not(.me) small,.m:not(.me) .meta{color:var(--yy-muted)}
+  /* مربع الكتابة: حبة غامقة + ميكروفون أخضر دائري */
+  .composer-pill{background:var(--yy-panel2);border:0;border-radius:28px;
+    padding:4px 8px}
+  .composer-pill button{color:var(--yy-muted)}
+  .composer-pill textarea{color:var(--yy-text)}
+  .composer .round{background:var(--yy-accent);color:#fff;width:50px;height:50px;
+    flex-basis:50px;min-width:50px;max-width:50px;min-height:50px;max-height:50px}
+  .composer .round.rec{background:#c0392b}
+  /* الإعدادات/الصورة المتحركة بالأخضر */
+  .set-avatar .avatar{border-color:var(--yy-accent)}
+  .fx-row button.fx-on{background:var(--yy-accent);color:#fff;border-color:var(--yy-accent)}
+  .avatar.avfx-ring::before{border-color:var(--yy-bright)}
+  .avatar.avfx-shine::after{background:linear-gradient(115deg,transparent 30%,rgba(140,255,205,.75) 50%,transparent 70%)}
+  /* المكالمة: لمسات خضراء بدل الذهبي */
+  #callStage .pip-video{border-color:rgba(37,211,102,.9)}
+  #callDuration{border-color:rgba(37,211,102,.6)}
+  .callbtns button{border-color:rgba(37,211,102,.45);color:var(--yy-text)}
+  .callbtns button.off{background:var(--yy-accent);color:#fff}
+  /* وضع النهار يبقى شغالاً بأخضر فاتح */
+  body.light{background:#f0f2f5;color:#111b21}
+  body.light .card,body.light .user{background:#fff;color:#111b21;border-color:#e2e8ea}
+  body.light input,body.light textarea,body.light select{background:#fff;color:#111b21;border-color:#dfe5e7}
+  body.light .wa-search{background:#fff;color:#667781}
+  body.light .wa-search input{color:#111b21}
+  body.light .yy-chip{background:#e7edef;color:#54656f}
+  body.light .yy-chip.on{background:var(--yy-accent);color:#fff}
+  body.light .wa-row{border-bottom-color:#e9edef}
+  body.light .wa-row:active{background:#f5f6f6}
+  body.light .wa-name{color:#111b21}
+  body.light .wa-last,body.light .wa-time{color:#667781}
+  body.light .wa-time.unread{color:#00a884}
+  body.light .avatar .pres{border-color:#f0f2f5}
+  body.light .tabs{background:#fff;border-top-color:#e9edef}
+  body.light .tabs button{color:#54656f}
+  body.light .tabs button.on{color:#075e54;background:#d9fdd3}
+  body.light #chat:not(.hidden){background:#efeae2}
+  body.light .bg1{background-color:#efeae2}
+  body.light .m{background:#fff;color:#111b21}
+  body.light .m.me{background:#d9fdd3;color:#111b21}
+  body.light .m small,body.light .m .meta{color:#667781}
+  body.light .composer-pill{background:#fff}
+  body.light .composer-pill textarea{color:#111b21}
+  body.light .menu{background:#fff}
+  body.light .menu button{color:#111b21}
+  body.light .muted{color:#667781}
+
+  /* v40 واتساب كامل: أيقونات SVG بدل الإيموجي في الرؤوس والتبويبات والكتابة */
+  .ic{width:24px;height:24px;display:block;flex:0 0 auto}
+  .wa-head button,.chatbar .iconbtn,.chatbar>button.ghost{display:flex;
+    align-items:center;justify-content:center}
+  .wa-head .ic{width:25px;height:25px}
+  .chatbar .ic{width:23px;height:23px}
+  .composer-pill button{display:flex;align-items:center;justify-content:center}
+  .composer-pill .ic{width:25px;height:25px}
+  .composer .round .ic{width:24px;height:24px}
+  #fabNew{display:flex;align-items:center;justify-content:center}
+  #fabNew .ic{width:27px;height:27px}
+  .tabs .tic{display:flex;align-items:center;justify-content:center}
+  .tabs .tic .ic{width:24px;height:24px}
+  .wa-search .ic{width:20px;height:20px;color:var(--yy-muted)}
+  .m{border-radius:9px}
+  .m.me{border-start-start-radius:9px;border-start-end-radius:2px}
+  .m:not(.me){border-start-end-radius:9px;border-start-start-radius:2px}
 </style>
 </head>
 <body>
@@ -330,8 +480,9 @@
   <section id="home" class="hidden">
     <div class="wa-head">
       <h2>دردشة الحطامي</h2>
-      <button onclick="showTab('status');pickFile('statusImage')" aria-label="الكاميرا">📷</button>
-      <button onclick="toggleMenu('mainMenu')" aria-label="القائمة">⋮</button>
+      <button onclick="showTab('status');pickFile('statusImage')" aria-label="الكاميرا"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <button onclick="document.getElementById('search').focus()" aria-label="بحث"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
+      <button onclick="toggleMenu('mainMenu')" aria-label="القائمة"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></svg></button>
       <div id="mainMenu" class="menu hidden">
         <button id="adminBtn" class="hidden" onclick="openAdmin()">👑 صفحة المدير (المسجلون)</button>
         <button onclick="newChat()">✏️ محادثة جديدة (بالرقم/المستخدم)</button>
@@ -354,8 +505,14 @@
       </div>
     </div>
     <p class="muted" style="margin:0 4px">أهلاً <b id="meName"></b> ✦</p>
-    <div class="wa-search"><span>🔍</span>
-      <input id="search" placeholder="بحث في محادثاتك" oninput="chatListSearchInput()"></div>
+    <div class="wa-search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="search" placeholder="ابحث في دردشة الحطامي..." oninput="chatListSearchInput()"></div>
+    <div class="yy-chips">
+      <button class="yy-chip on" onclick="chatFilter('all',this)">الكل</button>
+      <button class="yy-chip" onclick="chatFilter('unread',this)">غير مقروءة</button>
+      <button class="yy-chip" onclick="chatFilter('groups',this)">المجموعات</button>
+      <button class="yy-chip" onclick="chatFilter('fav',this)">⭐ المفضلة</button>
+    </div>
     <div id="panel" class="card hidden"></div>
     <div id="settings" class="card hidden"></div>
     <div id="chats"></div>
@@ -363,7 +520,7 @@
       هاتفه كاملاً أو اسم مستخدمه، أو يبدأ هو محادثة معك فتطلع عندك.</p>
     <button id="fabNew" onclick="newChat()" aria-label="محادثة جديدة"
       style="position:fixed;bottom:132px;inset-inline-end:18px;width:58px;height:58px;
-      border-radius:18px;font-size:25px;z-index:34;box-shadow:0 4px 14px rgba(0,0,0,.5)">✏️</button>
+      border-radius:18px;font-size:25px;z-index:34;box-shadow:0 4px 14px rgba(0,0,0,.5)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><path d="M12 8v6M9 11h6"/></svg></button>
   </section>
 
   <section id="statusSec" class="hidden">
@@ -397,8 +554,8 @@
 
   <section id="updatesSec" class="hidden">
     <div class="wa-head"><h2>التحديثات</h2>
-      <button onclick="showTab('status');pickFile('statusImage')" aria-label="الكاميرا">📷</button>
-      <button onclick="showTab('chats')" aria-label="رجوع">⋮</button></div>
+      <button onclick="showTab('status');pickFile('statusImage')" aria-label="الكاميرا"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <button onclick="showTab('chats')" aria-label="المحادثات"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></svg></button></div>
     <h3 class="sec-title">الحالة</h3>
     <div id="updatesStatus"></div>
     <h3 class="sec-title">القنوات والفيديوهات</h3>
@@ -432,14 +589,14 @@
 
   <section id="chat" class="hidden">
     <div class="chatbar" id="chatBar" role="button" aria-label="تفاصيل الطرف الثاني">
-      <button class="ghost" onclick="backHome()">→</button>
+      <button class="ghost" onclick="backHome()" aria-label="رجوع"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
       <div class="avatar" id="chatAvatar">✦</div>
       <div class="who"><b id="chatName"></b><div class="muted" id="chatStatus"></div></div>
       <span id="callBtns">
-        <button class="iconbtn" onclick="startCall('video')" aria-label="مكالمة فيديو">🎥</button>
-        <button class="iconbtn" onclick="startCall('audio')" aria-label="مكالمة صوتية">📞</button>
+        <button class="iconbtn" onclick="startCall('video')" aria-label="مكالمة فيديو"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></button>
+        <button class="iconbtn" onclick="startCall('audio')" aria-label="مكالمة صوتية"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
       </span>
-      <button class="iconbtn" onclick="toggleMenu('chatMenu')" aria-label="القائمة">⋮</button>
+      <button class="iconbtn" onclick="toggleMenu('chatMenu')" aria-label="القائمة"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></svg></button>
       <div id="chatMenu" class="menu hidden"></div>
     </div>
     <div id="peerPanel" class="card hidden"></div>
@@ -450,23 +607,23 @@
     <div id="msgActions" class="card hidden"></div>
     <div class="composer">
       <div class="composer-pill">
-        <button onclick="emojiPicker()" aria-label="إيموجي وملصقات">😊</button>
-        <textarea id="body" rows="1" placeholder="اكتب رسالتك" oninput="composerInput()"></textarea>
-        <button onclick="attachMenu()" aria-label="المرفقات">📎</button>
-        <button onclick="pickFile('chatCamera')" aria-label="الكاميرا">📷</button>
+        <button onclick="emojiPicker()" aria-label="إيموجي وملصقات"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="9.5" r=".6" fill="currentColor"/><circle cx="15" cy="9.5" r=".6" fill="currentColor"/></svg></button>
+        <textarea id="body" rows="1" placeholder="اكتب رسالة" oninput="composerInput()"></textarea>
+        <button onclick="attachMenu()" aria-label="المرفقات"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+        <button onclick="pickFile('chatCamera')" aria-label="الكاميرا"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
       </div>
-      <button class="round" id="micBtn" onclick="voiceMsg()" aria-label="رسالة صوتية">🎤</button>
-      <button class="round send hidden" id="sendBtn" onpointerdown="event.preventDefault();sendMsg()" onclick="event.preventDefault()" aria-label="إرسال"><span>◀</span></button>
+      <button class="round" id="micBtn" onclick="voiceMsg()" aria-label="رسالة صوتية"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+      <button class="round send hidden" id="sendBtn" onpointerdown="event.preventDefault();sendMsg()" onclick="event.preventDefault()" aria-label="إرسال"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M21.9 3.3 2.6 10.5a.8.8 0 0 0 .1 1.5l4.9 1.9 1.9 5a.8.8 0 0 0 1.4.2l2.3-2.7 5 2a.8.8 0 0 0 1-.6l3.5-13.5a.8.8 0 0 0-.8-1Z"/></svg></button>
     </div>
   </section>
 </main>
 
 <nav id="tabs" class="tabs hidden">
-  <button id="tab-chats" onclick="showTab('chats')"><span class="tic">💬</span>الدردشات
+  <button id="tab-chats" onclick="showTab('chats')"><span class="tic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>المحادثات
     <span id="tabBadge" class="wa-badge hidden"></span></button>
-  <button id="tab-updates" onclick="showTab('updates')"><span class="tic">⭕</span>التحديثات</button>
-  <button id="tab-communities" onclick="showTab('communities')"><span class="tic">👥</span>المجتمعات</button>
-  <button id="tab-calls" onclick="showTab('calls')"><span class="tic">📞</span>المكالمات</button>
+  <button id="tab-updates" onclick="showTab('updates')"><span class="tic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3a9 9 0 0 1 6.4 2.6M21 12a9 9 0 0 1-2.6 6.4M12 21a9 9 0 0 1-6.4-2.6M3 12a9 9 0 0 1 2.6-6.4"/></svg></span>التحديثات</button>
+  <button id="tab-communities" onclick="showTab('communities')"><span class="tic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>المجتمعات</button>
+  <button id="tab-calls" onclick="showTab('calls')"><span class="tic"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>المكالمات</button>
 </nav>
 <input type="file" id="fileInput" class="hidden">
 
@@ -523,12 +680,18 @@ function listTime(t){const d=new Date(t),n=new Date();
   const y=new Date(n-86400000).toDateString()===d.toDateString();
   return sameDay?timeStr(t):y?'أمس':d.toLocaleDateString('ar',{day:'numeric',month:'numeric'});}
 const AVATAR_FX=['shine','pulse','ring','wave'];
+const AVATAR_COLORS=['#d6336c','#7b2d8b','#008069','#0277bd','#e65100',
+  '#2e7d32','#5e35b1','#c2185b','#00695c','#1565c0'];
 function avatarHtml(av,name,online,fx){
-  const inner=av&&String(av).startsWith('data:')
+  const hasImg=av&&String(av).startsWith('data:');
+  const inner=hasImg
     ?`<img src="${av}" alt="">`
     :esc(av&&String(av).length<=4?av:(name||'؟').trim().charAt(0));
   const cls=AVATAR_FX.includes(fx)?' avfx-'+fx:'';
-  return `<div class="avatar${cls}">${inner}${online?'<span class="pres"></span>':''}</div>`;}
+  let h=0;const nm=String(name||'');
+  for(let i=0;i<nm.length;i++)h=(h*31+nm.charCodeAt(i))>>>0;
+  const bg=hasImg?'':` style="background:${AVATAR_COLORS[h%AVATAR_COLORS.length]}"`;
+  return `<div class="avatar${cls}"${bg}>${inner}${online?'<span class="pres"></span>':''}</div>`;}
 
 
 /* ---------- اللغة ومفاتيح الدول ---------- */
@@ -835,6 +998,10 @@ try{history.pushState({hatamiBack:1},'');
 
 /* بحث مؤجل خفيف: لا طلب ولا إعادة رسم مع كل حرف */
 let chatListSearchTimer=null,chatSearchTimer=null;
+let chatFilterKind='all';
+function chatFilter(kind,btn){chatFilterKind=kind;
+  document.querySelectorAll('.yy-chip').forEach(b=>b.classList.toggle('on',b===btn));
+  loadChats();}
 function chatListSearchInput(){clearTimeout(chatListSearchTimer);
   chatListSearchTimer=setTimeout(loadChats,350);}
 function chatSearchInput(){clearTimeout(chatSearchTimer);
@@ -847,8 +1014,11 @@ async function loadChats(){try{
   $('airplaneBtn').textContent=d.airplane?'✈️ إطفاء وضع الطيران':'✈️ وضع الطيران';
   checkNewMessages(d.chats);
   const q=($('search').value||'').trim().toLowerCase();
-  const list=d.chats.filter(c=>!q||c.name.toLowerCase().includes(q)||
-    (c.user&&(c.user.username||'').includes(q)));
+  const list=d.chats.filter(c=>(!q||c.name.toLowerCase().includes(q)||
+    (c.user&&(c.user.username||'').includes(q)))&&
+    (chatFilterKind==='all'||(chatFilterKind==='unread'&&c.unread>0)||
+     (chatFilterKind==='groups'&&c.type==='group')||
+     (chatFilterKind==='fav'&&c.pinned)));
   const render=c=>`<div class="wa-row" onclick="openChat('${c.key}','${esc(c.name).replace(/'/g,'')}')">
     ${avatarHtml(c.user?c.user.avatar:c.avatar,c.name,c.user&&c.user.online,c.user&&c.user.avatar_fx)}
     <div class="wa-main">
@@ -866,7 +1036,7 @@ async function loadChats(){try{
   const active=list.filter(c=>!c.archived), arch=list.filter(c=>c.archived);
   $('chats').innerHTML=active.map(render).join('')+
     (arch.length?`<h4>🗄️ المؤرشفة</h4>`+arch.map(render).join(''):'')||
-    '<p class="muted">لا أحد بعد</p>';
+    `<p class="muted">${chatFilterKind==='all'?'لا أحد بعد':'لا محادثات هنا'}</p>`;
 }catch(e){if(token)logout();}}
 function newChat(){
   document.querySelectorAll('.menu').forEach(m=>m.classList.add('hidden'));
@@ -1166,7 +1336,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=39');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=40');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1784,11 +1954,11 @@ async function voiceMsg(){
     recorder=new MediaRecorder(stream);recChunks=[];
     recorder.ondataavailable=e=>recChunks.push(e.data);
     recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());
-      $('micBtn').textContent='🎤';$('micBtn').classList.remove('rec');
+      $('micBtn').innerHTML='<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>';$('micBtn').classList.remove('rec');
       const blob=new Blob(recChunks,{type:recorder.mimeType||'audio/webm'});
       if(blob.size>1500000)return alert('الرسالة الصوتية طويلة، جرّب أقصر');
       sendKind('voice','🎤 رسالة صوتية',{url:await readAsDataURL(blob)});};
-    recorder.start();$('micBtn').textContent='⏹️';$('micBtn').classList.add('rec');
+    recorder.start();$('micBtn').innerHTML='<svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';$('micBtn').classList.add('rec');
   }catch(e){alert('اسمح بالميكروفون عشان تسجل رسالة صوتية');}}
 function msgMenu(id){
   const m=lastMsgs.find(x=>x.id===id);if(!m)return;

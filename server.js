@@ -784,9 +784,9 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 `;
 const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">` +
-  `<rect width="192" height="192" rx="40" fill="#000"/>` +
-  `<text x="96" y="118" font-size="72" text-anchor="middle" fill="#d4af37">✦</text>` +
-  `<text x="96" y="162" font-size="30" text-anchor="middle" fill="#d4af37">الحطامي</text></svg>`;
+  `<rect width="192" height="192" rx="40" fill="#075e54"/>` +
+  `<text x="96" y="118" font-size="72" text-anchor="middle" fill="#ffffff">✦</text>` +
+  `<text x="96" y="162" font-size="30" text-anchor="middle" fill="#ffffff">الحطامي</text></svg>`;
 
 /* ---------------- calls signaling (in-memory, incl. group mesh) ---------------- */
 const calls = new Map(), signals = [];
@@ -1921,8 +1921,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=39', display: 'standalone', dir: 'rtl', lang: 'ar',
-        background_color: '#000000', theme_color: '#000000',
+        start_url: '/?v=40', display: 'standalone', dir: 'rtl', lang: 'ar',
+        background_color: '#0b141a', theme_color: '#075e54',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));
     }

@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v47: screen share + external mic (native MediaProjection in APK 2.0 feeds canvas.captureStream track when WebView has no getDisplayMedia; external headset/bluetooth/wired mic preferred by deviceId, devicechange re-acquires mic, native call-audio routing); v46: one-way call audio fix round 2 (plain mic first without echo/noise processing that silences some Android WebViews, combined audio+video capture, sender/transceiver sync sendrecv before offer/answer/connect, peer inbound-audio watchdog signals audio-retry so the silent side cycles mic mode/device and re-offers, remote-audio element not reset on renegotiation, optional private TURN from Render env via /api/turn-config); v45: call audio+picture fix (mic retry plain, audio/video sendrecv transceivers so m-lines exist even if mic/cam failed at start, mic re-acquire from mute button, outbound-audio stats watchdog re-acquires dead mic, remote-audio playback retry on tap, staticauth TURN added, bigger pip picture, remote stays big); v44: video-call picture fix (empty group-tiles layer no longer covers the remote main video in 1-1 calls; swap blocked until remote picture is actually playing, forced back to remote-big/local-small if remote stalls, both videos revived after resize so picture does not disappear on swap); v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v48: media download (photo/video sent to you downloads: media served from /api/message/media with Range instead of giant data URLs in the message list, download button on image/video/file/voice, auto-save incoming direct photo/video to gallery via APK 2.1 MediaStore bridge, settings toggle); v47: screen share + external mic (native MediaProjection in APK 2.0 feeds canvas.captureStream track when WebView has no getDisplayMedia; external headset/bluetooth/wired mic preferred by deviceId, devicechange re-acquires mic, native call-audio routing); v46: one-way call audio fix round 2 (plain mic first without echo/noise processing that silences some Android WebViews, combined audio+video capture, sender/transceiver sync sendrecv before offer/answer/connect, peer inbound-audio watchdog signals audio-retry so the silent side cycles mic mode/device and re-offers, remote-audio element not reset on renegotiation, optional private TURN from Render env via /api/turn-config); v45: call audio+picture fix (mic retry plain, audio/video sendrecv transceivers so m-lines exist even if mic/cam failed at start, mic re-acquire from mute button, outbound-audio stats watchdog re-acquires dead mic, remote-audio playback retry on tap, staticauth TURN added, bigger pip picture, remote stays big); v44: video-call picture fix (empty group-tiles layer no longer covers the remote main video in 1-1 calls; swap blocked until remote picture is actually playing, forced back to remote-big/local-small if remote stalls, both videos revived after resize so picture does not disappear on swap); v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -34,6 +34,7 @@
   .m.me{align-self:flex-start;background:#4a3d14} body.light .m.me{background:#f3e2a7}
   .m small{display:block;color:#cbbd8f;font-size:12px;margin-top:4px}
   .m img,.m video{max-width:100%;border-radius:12px}
+  .dl-btn{display:block;margin-top:6px} /* v48 زر تنزيل الوسائط */
   .m .sticker{font-size:44px;text-align:center}
   .m .react{font-size:15px}
   .row{display:flex;gap:7px;align-items:center}.row input{flex:1}.row button{width:auto;padding:12px 16px}
@@ -1329,6 +1330,7 @@ async function openSettings(){
     <p class="muted" id="testResult"></p>
     <button class="ghost" onclick="changePassword()">🔑 تغيير كلمة المرور بكود</button>
     <button class="ghost" onclick="setPin(${u.has_pin})">${u.has_pin?'🔐 تغيير/إطفاء الرقم السري (خطوتين)':'🔐 تفعيل التحقق بخطوتين'}</button>
+    <button class="ghost" onclick="toggleAutoDl()">⬇️ التنزيل التلقائي للصور والفيديو: ${autoDlLabel()} — اضغط للتبديل</button>
     <button class="ghost" onclick="toggleTheme()">${u.theme==='light'?'🌙 وضع الليل':'☀️ وضع النهار'}</button>
     <div class="auth-row"><label for="langSelect2">🌐 لغة الواجهة</label>
       <select id="langSelect2" onchange="setLang(this.value)">
@@ -1417,7 +1419,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=47');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=48');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -1856,16 +1858,87 @@ async function leaveGroup(){
   if(!confirm('تغادر المجموعة؟'))return;
   await post('/api/groups/members',{group_id:+chat.key.slice(1),leave:true});
   backHome();}
+/* v48: تنزيل الصورة والفيديو اللي يرسلها لك صاحبك — زر تحت كل
+   وسائط يحفظها في المعرض (APK 2.1) أو ينزّلها في المتصفح، وتنزيل
+   تلقائي للصورة/الفيديو الوارد في المحادثة الفردية مرة واحدة. */
+function dlBtn(m,label){
+  return `<button class="small ghost dl-btn" onclick="event.stopPropagation();downloadMedia(${m.id})">⬇️ ${label}</button>`;}
+function mediaRetry(img){
+  if(img.dataset.retried)return;img.dataset.retried='1';
+  setTimeout(()=>{img.src=img.src.split('&r=')[0]+'&r='+Date.now();},1500);}
+function mediaName(m){
+  const ext={image:'.jpg',video:'.mp4',voice:'.webm',file:''}[m.kind]||'';
+  let n=String((m.data||{}).name||'').replace(/[\\/:*?"<>|]/g,'_');
+  if(!n)n='yaman-you-'+m.id+ext;
+  else if(ext&&m.kind!=='file'&&!n.toLowerCase().endsWith(ext))n+=ext;
+  return n;}
+const dlPending={},dlFailed={};
+window.__hatamiDownload=(state,msg,id)=>{id=+id;
+  const p=dlPending[id];delete dlPending[id];
+  if(state==='ok'){markSaved(id);if(!p||!p.quiet)alert(msg||'نزلت في المعرض ✅');}
+  else{dlFailed[id]=Date.now();
+    if(!p||!p.quiet)alert(msg||'ما نزلت، جرّب مرة ثانية');}};
+function savedMediaIds(){
+  try{return JSON.parse(localStorage.getItem('hatami_saved_media')||'[]');}
+  catch(e){return[];}}
+function markSaved(id){
+  const a=savedMediaIds().filter(x=>x!==id);a.push(id);
+  localStorage.setItem('hatami_saved_media',JSON.stringify(a.slice(-500)));}
+/* v48: تحكم التنزيل التلقائي من الإعدادات: واي فاي وبيانات /
+   واي فاي فقط / مطفي (يدوي بالزر). الافتراضي تلقائي كما طلب ياسر. */
+function autoDlMode(){
+  const v=localStorage.getItem('hatami_auto_dl');
+  return v==='wifi'||v==='off'?v:'all';}
+function autoDlLabel(){
+  return {all:'واي فاي وبيانات الجوال 📶',wifi:'واي فاي فقط 📶',
+    off:'مطفي — يدوي بالزر'}[autoDlMode()];}
+function toggleAutoDl(){
+  const next={all:'wifi',wifi:'off',off:'all'}[autoDlMode()];
+  localStorage.setItem('hatami_auto_dl',next);
+  alert('التنزيل التلقائي للصور والفيديو: '+autoDlLabel()+' ⬇️');
+  if(next!=='off'&&chat)loadMsgs();}
+function netType(){
+  try{if(window.HatamiAndroid&&HatamiAndroid.networkType)
+    return HatamiAndroid.networkType();}catch(e){}
+  const c=navigator.connection;
+  return c&&c.type?c.type:'unknown';}
+function autoDlAllowed(){
+  const mode=autoDlMode();if(mode==='off')return false;
+  if(mode==='wifi'&&netType()==='mobile')return false;
+  return true;}
+async function downloadMedia(id,quiet){
+  const m=lastMsgs.find(x=>x.id===id);if(!m||m.view_once)return false;
+  const url=new URL('/api/message/media?id='+id+'&dl=1',location.origin).href;
+  const name=mediaName(m);
+  if(window.HatamiAndroid&&HatamiAndroid.saveMedia){
+    dlPending[id]={quiet:!!quiet};
+    try{HatamiAndroid.saveMedia(url,name,m.kind,String(id));return true;}
+    catch(e){delete dlPending[id];}}
+  try{const r=await fetch(url,{credentials:'same-origin'});
+    if(!r.ok)throw new Error('bad');
+    const blob=await r.blob();const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);markSaved(id);
+    if(!quiet)alert('نزلت ✅ شوفها في التنزيلات/المعرض');return true;
+  }catch(e){if(!quiet)alert('ما نزلت، تأكد من النت وجرّب مرة ثانية');return false;}}
+function autoDownloadMedia(msgs){
+  if(!chat||!chat.key.startsWith('u')||!autoDlAllowed())return;
+  if(!(window.HatamiAndroid&&HatamiAndroid.saveMedia))return;
+  const saved=new Set(savedMediaIds());
+  msgs.filter(m=>m.from!==me.id&&!m.view_once&&
+      (m.kind==='image'||m.kind==='video')&&!saved.has(m.id)&&
+      !dlPending[m.id]&&Date.now()-(dlFailed[m.id]||0)>300000)
+    .slice(-3).forEach(m=>downloadMedia(m.id,true));}
 function renderMsg(m){
   let inner='';
   if(m.view_once)inner=m.view_opened
     ?'<div class="vo-btn">👁️ انفتحت مرة واحدة وخلاص</div>'
     :(m.from===me.id?'<div class="vo-btn">👁️ عرض مرة واحدة — بانتظار فتحه</div>'
       :`<button class="vo-btn" onclick="event.stopPropagation();openViewOnce(${m.id})">👁️ عرض مرة واحدة — اضغط للفتح</button>`);
-  else if(m.kind==='image')inner=`<img src="${m.data.url}">`;
-  else if(m.kind==='video')inner=`<video src="${m.data.url}" controls playsinline></video>`;
-  else if(m.kind==='voice')inner=`<audio src="${m.data.url}" controls></audio>`;
-  else if(m.kind==='file')inner=`<a href="${m.data.url}" download="${esc(m.data.name||'file')}" style="color:#d4af37">${esc(m.body)}</a>`;
+  else if(m.kind==='image')inner=`<img src="${m.data.url}" loading="lazy" onerror="mediaRetry(this)">`+dlBtn(m,'تنزيل الصورة');
+  else if(m.kind==='video')inner=`<video src="${m.data.url}" controls playsinline preload="metadata"></video>`+dlBtn(m,'تنزيل الفيديو');
+  else if(m.kind==='voice')inner=`<audio src="${m.data.url}" controls preload="metadata"></audio>`+dlBtn(m,'تنزيل الصوت');
+  else if(m.kind==='file')inner=`<a href="${m.data.url}&dl=1" style="color:#d4af37" onclick="event.stopPropagation()">${esc(m.body)}</a>`+dlBtn(m,'تنزيل الملف');
   else if(m.kind==='location')inner=`<a target="_blank" rel="noopener noreferrer" style="color:#d4af37"
       href="https://www.google.com/maps?q=${m.data.lat},${m.data.lng}">📍 ${esc(m.body)}</a>`;
   else if(m.kind==='sticker')inner=`<div class="sticker">${esc(m.body)}</div>`;
@@ -1908,6 +1981,7 @@ async function loadMsgs(){if(!chat)return;
     ...Object.values(burnCache).filter(m=>!ids.has(m.id))]
     .sort((a,b)=>a.id-b.id);
   lastMsgs=merged;
+  autoDownloadMedia(merged); // v48: لو صارت الشبكة واي فاي ينزل المعلّق
   const box=$('msgs');
   // بصمة خفيفة: إذا الرسائل نفسها لا نعيد بناء DOM ولا نلمس مكان الكتابة
   const sig=chat.key+'|'+q+'|'+((d.state||{}).background||'')+'|'+
@@ -2104,6 +2178,7 @@ function msgMenu(id){
     <button class="small ghost" onclick="copyMsg(${id})">📋 نسخ</button>
     <button class="small ghost" onclick="forwardMsg(${id})">➡️ تحويل</button>
     <button class="small ghost" onclick="saveMsg(${id})">💾 حفظ عندي</button>
+    ${['image','video','voice','file'].includes(m.kind)&&!m.view_once?`<button class="small ghost" onclick="downloadMedia(${id});$('msgActions').classList.add('hidden')">⬇️ تنزيل في المعرض</button>`:''}
     <button class="small ghost" onclick="starMsg(${id})">⭐ نجمة</button>
     ${m.view_once?'':`<button class="small ghost" onclick="pinMsg(${id})">📌 ${m.pinned?'إلغاء التثبيت':'تثبيت'}</button>`}
     <button class="small ghost" onclick="translateMsg(${id})">🌐 ترجمة</button>

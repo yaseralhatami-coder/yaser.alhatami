@@ -320,6 +320,12 @@ function pubMsg(m, meId) {
   const vo = !!(m.data && m.data.view_once);
   const data = m.deleted ? {} : { ...(m.data || {}) };
   if (vo) delete data.url;
+  // v48: الصورة/الفيديو/الصوت/الملف لا تروح داخل قائمة الرسائل كرابط
+  // بيانات ضخم يعلّق التنزيل على النت الضعيف؛ تروح كرابط وسائط خفيف
+  // ينزّله الجوال وحده ويخزّنه، وزر التنزيل يحفظه في المعرض.
+  else if (['image','video','voice','file'].includes(m.kind) &&
+      typeof data.url === 'string' && data.url.startsWith('data:'))
+    data.url = '/api/message/media?id=' + m.id;
   return { id: m.id, from: m.from, from_name: from ? from.name : '',
     kind: m.deleted ? 'deleted' : m.kind,
     body: m.deleted ? '🚫 حُذفت هذه الرسالة' : m.body,
@@ -1189,6 +1195,58 @@ const server = http.createServer(async (req, res) => {
       airplane: !!me.airplane, hide_last_seen: !!me.hide_last_seen,
       show_avatar: !me.hide_avatar, hide_avatar: !!me.hide_avatar,
       has_pin: !!me.pin_hash, theme: me.theme || 'dark' } });
+
+    /* v48: تنزيل وسائط رسالة (صورة/فيديو/صوت/ملف) كملف حقيقي:
+       للمشاركين في المحادثة فقط، لا عرض مرة واحدة، مع Range حتى
+       يشتغل الفيديو ويتقدّم، وdl=1 للتنزيل والحفظ في المعرض. */
+    if (P === '/api/message/media' && req.method === 'GET') {
+      const m = S.messages.find(x => x.id === +url.searchParams.get('id'));
+      const member = m && (m.from === me.id || m.to === me.id || m.channel ||
+        (m.group_id && (S.groups.find(g => g.id === m.group_id) ||
+          { members: [] }).members.includes(me.id)));
+      if (!m || m.deleted || !member || !msgVisible(m, me.id) ||
+          (m.data && m.data.view_once) ||
+          !['image','video','voice','file'].includes(m.kind))
+        return send(res, 404, { error: 'الوسائط غير موجودة' });
+      const mm = String((m.data || {}).url || '')
+        .match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
+      if (!mm) return send(res, 404, { error: 'الوسائط غير موجودة' });
+      const mime = mm[1] || 'application/octet-stream';
+      const buf = mm[2] ? Buffer.from(mm[3], 'base64')
+        : Buffer.from(decodeURIComponent(mm[3]), 'utf8');
+      const ext = ({ 'image/jpeg':'.jpg','image/png':'.png','image/gif':'.gif',
+        'image/webp':'.webp','video/mp4':'.mp4','video/webm':'.webm',
+        'video/quicktime':'.mov','audio/webm':'.webm','audio/ogg':'.ogg',
+        'audio/mpeg':'.mp3','audio/mp4':'.m4a' })[mime] || '';
+      let name = String((m.data || {}).name || '').replace(/[\\/:*?"<>|]/g, '_');
+      if (!name) name = 'yaman-you-' + m.id + ext;
+      else if (ext && !name.toLowerCase().endsWith(ext) &&
+          m.kind !== 'file') name += ext;
+      const dl = url.searchParams.get('dl') === '1';
+      const headers = { 'Content-Type': mime,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=86400',
+        'Content-Disposition': (dl ? 'attachment' : 'inline') +
+          '; filename*=UTF-8\'\'' + encodeURIComponent(name) };
+      const range = String(req.headers.range || '')
+        .match(/^bytes=(\d*)-(\d*)$/);
+      if (range && (range[1] || range[2])) {
+        let start = range[1] ? +range[1] : 0;
+        let end = range[2] ? +range[2] : buf.length - 1;
+        if (!range[1]) { start = Math.max(0, buf.length - (+range[2] || 0));
+          end = buf.length - 1; }
+        if (start > end || start >= buf.length) {
+          res.writeHead(416, { 'Content-Range': 'bytes */' + buf.length });
+          return res.end(); }
+        end = Math.min(end, buf.length - 1);
+        res.writeHead(206, { ...headers,
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + buf.length,
+          'Content-Length': end - start + 1 });
+        return res.end(buf.subarray(start, end + 1));
+      }
+      res.writeHead(200, { ...headers, 'Content-Length': buf.length });
+      return res.end(buf);
+    }
 
     /* v19 حضور صادق: نبضة كل 5 ثوانٍ والتطبيق ظاهر، و«غير متصل» فوراً
        عند إخفائه/إغلاقه، فلا يبقى «متصل الآن» وهو مسكّر. */
@@ -2136,7 +2194,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=47', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=48', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#0b141a', theme_color: '#075e54',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

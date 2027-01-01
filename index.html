@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v45: call audio+picture fix (mic retry plain, audio/video sendrecv transceivers so m-lines exist even if mic/cam failed at start, mic re-acquire from mute button, outbound-audio stats watchdog re-acquires dead mic, remote-audio playback retry on tap, staticauth TURN added, bigger pip picture, remote stays big); v44: video-call picture fix (empty group-tiles layer no longer covers the remote main video in 1-1 calls; swap blocked until remote picture is actually playing, forced back to remote-big/local-small if remote stalls, both videos revived after resize so picture does not disappear on swap); v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -71,10 +71,17 @@
     top:calc(46px + env(safe-area-inset-top));left:12px;right:12px}
   #callStage{position:absolute;inset:0;width:100%;height:100%;margin:0;background:#000}
   #remoteVideo,#localVideo{background:#1a1a1a;object-fit:cover;cursor:pointer}
-  #callStage .main-video{position:absolute;inset:0;display:block;width:100%;
+  #callStage .main-video{position:absolute;inset:0;z-index:1;display:block;width:100%;
     height:100%;max-height:none;border-radius:0}
+  /* v44: طبقة بلاطات المجموعة الفارغة كانت سوداء وتغطي فيديو الطرف
+     الثاني الكبير في المكالمة الفردية، فلا يظهر إلا صورتك الصغيرة،
+     وعند التبديل تختفي الصورة. الفارغة تُخفى، والبلاطات فوق الكبيرة
+     وتحت الصغيرة فقط في المجموعة */
+  #remoteTiles{z-index:2}
+  #remoteTiles:empty{display:none!important}
+  #callStage video::-webkit-media-controls{display:none!important}
   #callStage .pip-video{position:absolute;bottom:104px;inset-inline-end:12px;z-index:4;
-    width:84px;height:118px;border-radius:12px;border:2px solid rgba(212,175,55,.9);
+    width:108px;height:152px;border-radius:12px;border:2px solid rgba(212,175,55,.9);
     box-shadow:0 2px 12px rgba(0,0,0,.7)}
   #localVideo.mirror{transform:scaleX(-1)!important}
   .tiles{position:absolute;inset:0;display:grid;gap:2px;background:#000;
@@ -91,7 +98,7 @@
   #callOverlay.video-mode #callDuration{position:absolute;
     top:calc(74px + env(safe-area-inset-top));left:50%;transform:translateX(-50%)}
   #swapTap{position:absolute;bottom:104px;inset-inline-end:12px;z-index:7;
-    width:84px;height:118px;margin:0;padding:0;background:transparent;border:0;
+    width:108px;height:152px;margin:0;padding:0;background:transparent;border:0;
     border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
   .callbtns{position:relative;z-index:6;display:flex;gap:9px;justify-content:center;
     align-items:center;flex-wrap:nowrap;max-width:100%;padding:8px 10px;border-radius:999px;
@@ -668,15 +675,15 @@
   <div class="muted" id="callState"></div>
   <div id="callDuration" class="hidden">00:00</div>
   <div id="callStage" class="hidden"><!-- v39: لمس الشاشة لا يبدّل، صورتك صغيرة دائماً إلا بزر تبديل -->
-    <video id="remoteVideo" class="main-video" autoplay playsinline muted></video>
+    <video id="remoteVideo" class="main-video" autoplay playsinline muted disablepictureinpicture></video>
     <div class="tiles" id="remoteTiles"></div>
-    <video id="localVideo" class="pip-video mirror" autoplay playsinline muted></video>
+    <video id="localVideo" class="pip-video mirror" autoplay playsinline muted disablepictureinpicture></video>
     <button id="swapTap" class="hidden" aria-label="تبديل الصورة الكبيرة والصغيرة"
       title="اضغط لتبديل الصورة الكبيرة والصغيرة"
       onclick="event.stopPropagation();swapCallView()"></button>
   </div>
   <div class="muted hidden" id="callHint">اضغط على الصورة الصغيرة تكبر، واضغط عليها مرة ثانية تصغر</div>
-  <audio id="remoteAudio" autoplay></audio>
+  <audio id="remoteAudio" autoplay playsinline preload="auto"></audio>
   <div class="diag" id="callDiag"></div>
   <div class="callbtns" id="incomingBtns">
     <button class="ok" onclick="answerCall(true)" title="قبول" aria-label="قبول"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span>قبول</span></button>
@@ -1410,7 +1417,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=43');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=45');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -2178,6 +2185,8 @@ function stopRingtone(){
   if(navigator.vibrate)navigator.vibrate(0);}
 document.addEventListener('click',()=>{
   if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();},true);
+document.addEventListener('pointerdown',e=>{
+  if(call&&e.target.closest&&e.target.closest('#callOverlay'))playRemote(false);},true);
 
 /* ---------- WebRTC calls: 1-1 + group mesh ---------- */
 const ICE={iceServers:[
@@ -2193,6 +2202,98 @@ const ICE={iceServers:[
   {urls:'turn:openrelay.metered.ca:80?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}],
   iceCandidatePoolSize:8};
 let pcs={},localStream=null,call=null,callTimer=null,signalSince=0,pendingIce={};
+/* v45: TURN إضافي (staticauth) ببيانات مؤقتة مولّدة في الجوال، لأن
+   بيانات openrelay الثابتة قد تتوقف فتعلق المكالمة أو يصل الصوت من
+   جهة وحدة بين شبكتين صعبتين (السعودية/اليمن) */
+let iceConfigCache=null;
+async function buildIceConfig(){
+  if(iceConfigCache)return iceConfigCache;
+  const servers=ICE.iceServers.slice();
+  try{
+    const username=(Math.floor(Date.now()/1000)+86400)+':yaman';
+    const key=await crypto.subtle.importKey('raw',
+      new TextEncoder().encode('openrelayprojectsecret'),
+      {name:'HMAC',hash:'SHA-1'},false,['sign']);
+    const sig=await crypto.subtle.sign('HMAC',key,
+      new TextEncoder().encode(username));
+    const credential=btoa(String.fromCharCode(...new Uint8Array(sig)));
+    for(const urls of['turn:staticauth.openrelay.metered.ca:80',
+      'turn:staticauth.openrelay.metered.ca:443',
+      'turns:staticauth.openrelay.metered.ca:443?transport=tcp',
+      'turn:staticauth.openrelay.metered.ca:80?transport=tcp',
+      'turn:staticauth.openrelay.metered.ca:443?transport=tcp'])
+      servers.push({urls,username,credential});
+  }catch(e){}
+  iceConfigCache={iceServers:servers,iceCandidatePoolSize:8};
+  return iceConfigCache;}
+/* v45: صوتك ما يوصل؟ نراقب الميكروفون وبيانات الصوت الصادرة فعلياً */
+let userMuted=false,audioWatchTimer=null,lastAudioBytes=-1,micFixN=0,audioStallN=0;
+function micTrack(){return localStream&&localStream.getAudioTracks()[0];}
+function micProblem(){
+  const t=micTrack();
+  if(!t)return '🎤 الميكروفون ما اشتغل، الطرف الثاني ما يسمعك. اضغط زر الكتم مرة عشان أعيد تشغيله، وتأكد من إذن الميكروفون.';
+  if(t.readyState!=='live')return '🎤 الميكروفون وقف، الطرف الثاني ما يسمعك. اضغط زر الكتم مرة عشان أعيد تشغيله.';
+  if(t.muted)return '🎤 الميكروفون متوقف من الجوال، الطرف الثاني ما يسمعك. اقفل أي تطبيق يستخدم الميكروفون.';
+  return '';}
+async function acquireMic(){
+  const tries=[{audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}},
+    {audio:true}];
+  let lastErr=null;
+  for(const c of tries){
+    try{const st=await navigator.mediaDevices.getUserMedia(c);
+      const t=st.getAudioTracks()[0];if(t)return t;lastErr=new Error('no mic');
+    }catch(e){lastErr=e;
+      if(e.name==='NotAllowedError'||e.name==='SecurityError')throw e;}}
+  throw lastErr||new Error('mic');}
+function watchMicTrack(t){
+  if(!t)return;
+  t.onmute=()=>diag(micProblem());
+  t.onunmute=()=>{if(!userMuted)diag('🎤 الميكروفون اشتغل، صوتك يوصل');};
+  t.onended=()=>diag(micProblem());}
+async function fixMic(){
+  if(!call||!localStream||micFixN>2)return false;
+  micFixN++;
+  try{
+    const t=await acquireMic();t.enabled=!userMuted;
+    const old=micTrack();
+    if(old){try{old.stop();}catch(e){}localStream.removeTrack(old);}
+    localStream.addTrack(t);watchMicTrack(t);
+    for(const [pid,pc] of Object.entries(pcs)){
+      const tr=pc.getTransceivers?pc.getTransceivers().find(x=>x.receiver&&
+        x.receiver.track&&x.receiver.track.kind==='audio'):null;
+      const sender=(tr&&tr.sender)||pc.getSenders().find(x=>x.track&&x.track.kind==='audio');
+      if(sender)await sender.replaceTrack(t).catch(()=>{});
+      else{pc.addTrack(t,localStream);if(isCallLeader(+pid))makeOffer(+pid,false);}}
+    diag('🎤 أعدت تشغيل الميكروفون، تكلّم الآن');
+    return true;
+  }catch(e){diag(mediaErrText(e,'الميكروفون'));return false;}}
+function startAudioWatch(){stopAudioWatch();lastAudioBytes=-1;
+  audioWatchTimer=setInterval(checkAudio,3000);}
+function stopAudioWatch(){clearInterval(audioWatchTimer);audioWatchTimer=null;}
+async function checkAudio(){
+  if(!call)return;
+  const a=$('remoteAudio');
+  if(a&&a.srcObject&&a.paused){a.muted=false;a.volume=1;
+    const pr=a.play&&a.play();if(pr&&pr.catch)pr.catch(()=>{
+      diag('🔊 صوت الطرف الثاني واقف، اضغط الشاشة لتشغيله');});}
+  const prob=micProblem();
+  if(prob){diag(prob);return;}
+  if(userMuted)return;
+  const pid=Object.keys(pcs)[0];if(!pid)return;
+  const pc=pcs[pid];
+  if(!pc||!['connected','completed'].includes(pc.iceConnectionState))return;
+  try{
+    const stats=await pc.getStats();let bytes=-1;
+    stats.forEach(r=>{if(r.type==='outbound-rtp'&&r.kind==='audio')
+      bytes=r.bytesSent||0;});
+    if(bytes<0)return;
+    if(lastAudioBytes>=0&&bytes<=lastAudioBytes){
+      if(++audioStallN>=2&&micFixN<=2){
+        diag('🎤 صوتك ما يطلع من الجوال، أعيد تشغيل الميكروفون…');
+        audioStallN=0;lastAudioBytes=-1;await fixMic();}
+      return;}
+    audioStallN=0;lastAudioBytes=bytes;
+  }catch(e){}}
 let camFacing='user',callSwapped=false,switchingCam=false;
 /* v24: مشاركة الشاشة تستبدل مسار الكاميرا عند الطرف الثاني وترجع له
    عند الإيقاف. الكاميرا تبقى حية محلياً لكن لا تُرسل أثناء المشاركة */
@@ -2224,10 +2325,14 @@ function stopVideoWatch(){clearInterval(videoWatchTimer);videoWatchTimer=null;}
 function checkVideoBlack(){
   if(!call||call.kind!=='video'||call.group_id)return;
   const r=$('remoteVideo'),l=$('localVideo');
-  const remoteOk=r&&r.videoWidth>0&&r.readyState>=2&&!r.paused;
+  const remoteOk=remotePictureReady();
   const localT=localStream&&localStream.getVideoTracks()[0];
   const localOk=!localT||(l&&l.videoWidth>0&&!l.paused);
   if(!localOk&&localT&&localT.readyState==='live'&&localT.enabled)playVideoEl(l);
+  // v44: صورتك كبيرة وصورة أخيك واقفة/ما وصلت؟ ارجع فوراً: هو الكبير
+  // وأنت الصغير، وأحيِ تشغيل الصورتين حتى لا تختفي صورة عند التبديل
+  if(callSwapped&&!remoteOk){callSwapped=false;applyCallView();}
+  updateSwapBtn();
   if(remoteOk){if(videoBlackSince)diag('');videoBlackSince=0;return;}
   const pid=Object.keys(pcs)[0];if(!pid)return;
   const pc=pcs[pid];
@@ -2371,9 +2476,11 @@ async function getMedia(kind){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
     throw new Error('هذا المتصفح ما يدعم المكالمات، افتح التطبيق المثبّت');
   localStream=new MediaStream();let camErr=null,audErr=null;
-  try{const a=await navigator.mediaDevices.getUserMedia(
-    {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-    a.getAudioTracks().forEach(t=>localStream.addTrack(t));
+  userMuted=false;micFixN=0;
+  $('muteBtn').querySelector('span').textContent='كتم';
+  $('muteBtn').classList.remove('off');
+  try{const t=await acquireMic();t.enabled=true;
+    localStream.addTrack(t);watchMicTrack(t);
   }catch(e){audErr=e;}
   if(kind==='video'){
     try{localStream.addTrack(await acquireCamera('user'));}
@@ -2382,20 +2489,43 @@ async function getMedia(kind){
     throw new Error(mediaErrText(camErr||audErr,kind==='video'?'الكاميرا والميكروفون':'الميكروفون'));
   $('callOverlay').classList.toggle('video-mode',kind==='video');
   attachLocalVideo();
-  if(camErr)setTimeout(()=>diag(mediaErrText(camErr,'الكاميرا')+
+  if(audErr)setTimeout(()=>diag(micProblem()+' '+mediaErrText(audErr,'الميكروفون')),300);
+  else if(camErr)setTimeout(()=>diag(mediaErrText(camErr,'الكاميرا')+
     ' المكالمة شغالة صوتاً الآن.'),300);
-  else if(audErr)setTimeout(()=>diag(mediaErrText(audErr,'الميكروفون')),300);
+  startAudioWatch();
   const vid=kind==='video',grp=!!(call&&call.group_id);
   $('callStage').classList.toggle('hidden',!vid);
   $('callHint').classList.toggle('hidden',!vid||grp);
   $('localVideo').classList.toggle('hidden',!vid);
   $('remoteVideo').classList.toggle('hidden',!vid||grp);
+  $('remoteTiles').classList.toggle('hidden',!vid||!grp); // v44
   $('camBtn').classList.toggle('hidden',!vid);
   $('switchCamBtn').classList.toggle('hidden',!vid);
   $('shareBtn').classList.toggle('hidden',!vid);
   $('swapViewBtn').classList.toggle('hidden',!vid||grp);
   $('swapTap').classList.toggle('hidden',!vid||grp);
   updateCamBtns();applyCallView();}
+// v44: صورة الطرف الثاني جاهزة فعلاً؟ مسار حي وإطارات تتحرك، لا مجرد
+// عنصر فارغ/واقف بزر تشغيل. قبلها التبديل ممنوع حتى لا تختفي الصورة
+function remotePictureReady(){
+  const r=$('remoteVideo');if(!r||!r.srcObject)return false;
+  const t=r.srcObject.getVideoTracks&&r.srcObject.getVideoTracks()[0];
+  return !!(t&&t.readyState==='live'&&r.videoWidth>0&&r.readyState>=2&&!r.paused);}
+function updateSwapBtn(){
+  const ready=remotePictureReady()||callSwapped;
+  for(const id of['swapViewBtn','swapTap']){const b=$(id);if(!b)continue;
+    b.style.opacity=ready?'':'0.45';}}
+// تغيير حجم الفيديو في WebView قد يوقف فكّ الترميز ويترك زر تشغيل/سواداً:
+// نعيد التشغيل بعد التبديل مباشرة وبعد لحظة، ولو بقي واقفاً نعيد ربط
+// نفس المسار مرة واحدة حتى ترجع الصورة
+function reviveCallVideos(){
+  const els=[$('remoteVideo'),$('localVideo')];
+  const go=()=>els.forEach(el=>{if(el&&el.srcObject)playVideoEl(el);});
+  go();requestAnimationFrame(go);setTimeout(go,150);
+  setTimeout(()=>{els.forEach(el=>{
+    if(el&&el.srcObject&&el.paused){
+      const st=el.srcObject;el.srcObject=null;el.srcObject=st;playVideoEl(el);}});
+    updateSwapBtn();},450);}
 // الضغط على الصورة يكبّرها والضغط مرة ثانية يصغّرها: تبديل الكبيرة والصغيرة
 function applyCallView(){
   const r=$('remoteVideo'),l=$('localVideo');
@@ -2405,10 +2535,18 @@ function applyCallView(){
   l.classList.toggle('pip-video',!callSwapped);
   l.classList.toggle('mirror',!sharingScreen&&camFacing==='user');
   $('swapViewBtn').title=callSwapped?'تصغير صورتي':'تكبير صورتي';
-  $('swapViewBtn').setAttribute('aria-label',$('swapViewBtn').title);}
+  $('swapViewBtn').setAttribute('aria-label',$('swapViewBtn').title);
+  updateSwapBtn();reviveCallVideos();}
 function swapCallView(){
   if(!localStream||!localStream.getVideoTracks().length)return;
   if(call&&call.group_id)return;
+  // v44: لا تبديل قبل وصول صورة الطرف الثاني وتشغيلها فعلاً؛ التبديل
+  // وقتها كان يكبّر الفراغ/زر التشغيل وتختفي الصورة. الرجوع للوضع
+  // الطبيعي (هو الكبير وأنت الصغير) مسموح دائماً
+  if(!callSwapped&&!remotePictureReady()){
+    callSwapped=false;applyCallView();
+    diag('صورة الطرف الثاني ما وصلت بعد، انتظر الاتصال يكمل ثم بدّل');
+    return;}
   callSwapped=!callSwapped;applyCallView();
   diag(callSwapped?'صورتك كبيرة وصورة المتصل صغيرة':'صورة المتصل كبيرة وصورتك صغيرة');}
 function updateCamBtns(){
@@ -2477,23 +2615,31 @@ async function playRemote(manual){
   document.querySelectorAll('#remoteTiles video').forEach(playVideoEl);
   const a=$('remoteAudio');a.muted=false;a.volume=1;
   try{await a.play();}catch(e){
-    if(manual)diag('المتصفح منع الصوت، اضغط مكبر الصوت مرة ثانية');}
+    diag('🔊 صوت الطرف الثاني واقف، اضغط الشاشة لتشغيله');}
   if(manual)diag('الصوت على أعلى مستوى 🔊');}
 async function ensurePc(pid){
   if(pcs[pid])return pcs[pid];
-  const pc=new RTCPeerConnection(ICE);pcs[pid]=pc;
+  const pc=new RTCPeerConnection(await buildIceConfig());pcs[pid]=pc;
   let sentVideo=false;
   (localStream||new MediaStream()).getTracks().forEach(t=>{
     if(t.kind==='video'&&sharingScreen&&screenTrack){
       pc.addTrack(screenTrack,localStream);sentVideo=true;}
     else{pc.addTrack(t,localStream);if(t.kind==='video')sentVideo=true;}});
   if(!sentVideo&&sharingScreen&&screenTrack)pc.addTrack(screenTrack,localStream);
+  // v45: خط صوت/فيديو sendrecv موجود دائماً حتى لو الميكروفون/الكاميرا
+  // فشلا أول المكالمة، فإذا اشتغلا بعدين يركبان بـreplaceTrack بلا قطع،
+  // ولا يصير الصوت من جهة وحدة لأن خطه ناقص في العرض/الرد
+  const hasAudio=pc.getSenders().some(x=>x.track&&x.track.kind==='audio');
+  if(!hasAudio&&pc.addTransceiver)
+    try{pc.addTransceiver('audio',{direction:'sendrecv'});}catch(e){}
+  if(!sentVideo&&call&&call.kind==='video'&&pc.addTransceiver)
+    try{pc.addTransceiver('video',{direction:'sendrecv'});}catch(e){}
   pc.ontrack=e=>{
     const only=new MediaStream([e.track]); // فيديو وحده/صوت وحده بلا خلط
     if(e.track.kind==='audio'){$('remoteAudio').srcObject=only;}
     else{
       remoteVideoTracks[pid]=e.track;videoRetryN[pid]=0;videoBlackSince=0;
-      e.track.onunmute=()=>{playRemote(false);diag('');};
+      e.track.onunmute=()=>{playRemote(false);reviveCallVideos();diag('');};
       e.track.onmute=()=>diag('صورة الطرف الثاني متوقفة لحظة، الاتصال ضعيف…');
       e.track.onended=()=>diag('فيديو الطرف الثاني وقف');
       if(call.group_id){
@@ -2502,9 +2648,11 @@ async function ensurePc(pid){
           $('remoteTiles').appendChild(v);}
         v.srcObject=only;playVideoEl(v);
       }else{$('remoteVideo').srcObject=only;playVideoEl($('remoteVideo'));
-        callSwapped=false;applyCallView();}} // v39: صورته كبيرة وصورتك صغيرة
-    playRemote(false);startVideoWatch();
-    diag('وصل '+(e.track.kind==='audio'?'صوت':'فيديو')+' الطرف الثاني');};
+        $('remoteVideo').onplaying=()=>{updateSwapBtn();};
+        callSwapped=false;applyCallView();}} // v44: صورته كبيرة وصورتك صغيرة
+    playRemote(false);startVideoWatch();startAudioWatch();
+    const prob=micProblem();
+    diag(prob||('وصل '+(e.track.kind==='audio'?'صوت':'فيديو')+' الطرف الثاني'));};
   pc.onnegotiationneeded=()=>{if(call&&isCallLeader(pid)&&
     pc.signalingState==='stable'&&call.accepted&&call.accepted.length>1)
     setTimeout(()=>{if(pcs[pid]===pc&&pc.signalingState==='stable')
@@ -2611,7 +2759,7 @@ async function endCall(){const id=call&&call.id;cleanupCall();
 function cleanupCall(){callStartGen++;stopRingtone();call=null;pendingIce={};
   Object.values(iceRestartT).forEach(clearTimeout);
   iceRestartT={};iceRestartN={};offerBusy={};lastOfferAt={};
-  remoteVideoTracks={};videoRetryN={};videoBlackSince=0;stopVideoWatch();
+  remoteVideoTracks={};videoRetryN={};videoBlackSince=0;stopVideoWatch();stopAudioWatch();userMuted=false;
   $('callOverlay').classList.remove('video-mode');
   stopCallClock();
   $('muteBtn').querySelector('span').textContent='كتم';
@@ -2689,18 +2837,26 @@ async function stopShareScreen(){
   await replaceVideoEverywhere(cam||null);
   attachLocalVideo();updateShareBtn();
   if(cam)diag('وقفت مشاركة الشاشة ورجعت الكاميرا 📷');}
-function toggleMute(){if(!localStream)return;
-  const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
+async function toggleMute(){if(!localStream)return;
+  let t=micTrack();
+  if(!t||t.readyState!=='live'){ // v45: الميكروفون ما اشتغل أول المكالمة
+    userMuted=false;micFixN=0;
+    if(await fixMic())t=micTrack();else return;}
+  else{t.enabled=!t.enabled;userMuted=!t.enabled;}
   $('muteBtn').querySelector('span').textContent=t.enabled?'كتم':'مكتوم';
   $('muteBtn').classList.toggle('off',!t.enabled);
-  $('muteBtn').title=t.enabled?'كتم':'إلغاء الكتم';}
+  $('muteBtn').title=t.enabled?'كتم':'إلغاء الكتم';
+  if(t.enabled)diag('🎤 الميكروفون شغال، صوتك يوصل');}
 async function toggleCam(){if(!localStream)return;
   if(sharingScreen){diag('أنت تشارك شاشتك الآن، أوقف المشاركة أولاً لتشغيل الكاميرا');return;}
   let t=localStream.getVideoTracks()[0];
   if(!t){ // الكاميرا ما اشتغلت أول المكالمة: زر الكاميرا يعيد المحاولة
     try{t=await acquireCamera(camFacing);localStream.addTrack(t);
       for(const [pid,pc] of Object.entries(pcs)){
-        const sender=pc.getSenders().find(x=>!x.track);
+        const tr=pc.getTransceivers?pc.getTransceivers().find(x=>x.receiver&&
+          x.receiver.track&&x.receiver.track.kind==='video'):null;
+        const sender=(tr&&tr.sender)||
+          pc.getSenders().find(x=>x.track&&x.track.kind==='video');
         if(sender)await sender.replaceTrack(t).catch(()=>{});
         else{pc.addTrack(t,localStream);makeOffer(+pid,true);}}
       attachLocalVideo();

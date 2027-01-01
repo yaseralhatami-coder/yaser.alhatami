@@ -1999,6 +1999,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* ---------- WebRTC calls: 1-1 and group mesh signaling ---------- */
+    if (P === '/api/turn-config' && req.method === 'GET') {
+      // v46: TURN خاص اختياري من متغيرات Render، للمسجلين فقط
+      const urls = String(process.env.TURN_URLS || '').split(',')
+        .map(x => x.trim()).filter(Boolean);
+      const username = String(process.env.TURN_USERNAME || '').trim();
+      const credential = String(process.env.TURN_CREDENTIAL || '').trim();
+      return send(res, 200, { iceServers: urls.length && username
+        ? [{ urls, username, credential }] : [] });
+    }
     if (P.startsWith('/api/call/')) {
       const t = now();
       for (const [id, c] of calls) {
@@ -2097,7 +2106,7 @@ const server = http.createServer(async (req, res) => {
         const to = +b.to || c.participants.find(id => id !== me.id);
         if (!c.participants.includes(to))
           return send(res, 400, { error: 'المستقبل غير موجود في المكالمة' });
-        if (!['offer', 'answer', 'ice', 'video-retry', 'ice-restart-req'].includes(b.type) || b.data == null)
+        if (!['offer', 'answer', 'ice', 'video-retry', 'ice-restart-req', 'audio-retry'].includes(b.type) || b.data == null)
           return send(res, 400, { error: 'إشارة غير صحيحة' });
         const sig = { seq: ++signalSeq, callId: c.id, from: me.id, to,
           type: b.type, data: b.data, created: t };
@@ -2127,7 +2136,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=45', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=46', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#0b141a', theme_color: '#075e54',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));

@@ -9,7 +9,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- alhatami-chat v46: one-way call audio fix round 2 (plain mic first without echo/noise processing that silences some Android WebViews, combined audio+video capture, sender/transceiver sync sendrecv before offer/answer/connect, peer inbound-audio watchdog signals audio-retry so the silent side cycles mic mode/device and re-offers, remote-audio element not reset on renegotiation, optional private TURN from Render env via /api/turn-config); v45: call audio+picture fix (mic retry plain, audio/video sendrecv transceivers so m-lines exist even if mic/cam failed at start, mic re-acquire from mute button, outbound-audio stats watchdog re-acquires dead mic, remote-audio playback retry on tap, staticauth TURN added, bigger pip picture, remote stays big); v44: video-call picture fix (empty group-tiles layer no longer covers the remote main video in 1-1 calls; swap blocked until remote picture is actually playing, forced back to remote-big/local-small if remote stalls, both videos revived after resize so picture does not disappear on swap); v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
+<!-- alhatami-chat v47: screen share + external mic (native MediaProjection in APK 2.0 feeds canvas.captureStream track when WebView has no getDisplayMedia; external headset/bluetooth/wired mic preferred by deviceId, devicechange re-acquires mic, native call-audio routing); v46: one-way call audio fix round 2 (plain mic first without echo/noise processing that silences some Android WebViews, combined audio+video capture, sender/transceiver sync sendrecv before offer/answer/connect, peer inbound-audio watchdog signals audio-retry so the silent side cycles mic mode/device and re-offers, remote-audio element not reset on renegotiation, optional private TURN from Render env via /api/turn-config); v45: call audio+picture fix (mic retry plain, audio/video sendrecv transceivers so m-lines exist even if mic/cam failed at start, mic re-acquire from mute button, outbound-audio stats watchdog re-acquires dead mic, remote-audio playback retry on tap, staticauth TURN added, bigger pip picture, remote stays big); v44: video-call picture fix (empty group-tiles layer no longer covers the remote main video in 1-1 calls; swap blocked until remote picture is actually playing, forced back to remote-big/local-small if remote stalls, both videos revived after resize so picture does not disappear on swap); v43: WhatsApp-full bundle arranged in sections (view-once photo/video, pin message, report+block, about/hide-phone/status-privacy, status react/reply/views, group desc/avatar/admins/invite-link/mention, call link, catalog, backup export/import, chat+app PIN lock, GIF) + back-button web side; v42: avatar photo is a full circle everywhere (fixed equal size, img absolute inset-0 object-fit cover; portrait photo no longer stretches it oval); v41: sending+calls survive Render cold start (retry with client ids, no duplicates, no logout on network error); v40: WhatsApp-full dark-green design (Yemen Yo screenshots) (list + conversation, filter chips, colored avatars), features unchanged; v37: tailor account file (ledger per tailor: pieces, invoice numbers, worked-by, status incl. received; manager sees all, tailor own only, no customer price); v36: measurements file by invoice number to tailor (no price/customer); v35: shop owner pinned on first empty-shop entry (Yaser account was not chat admin); v34: tailor by name only (no phone) + manager-set password (letters/digits); v33: manager sets tailor number/password himself; v32: tailor code shown to admin in tailors box; v31: work (tailor pieces) endpoints for Mashghal Alhatami; v21: black video fix (muted video elements, separate audio/video streams, black-screen watchdog + video-retry signal, signaling guards) -->
 <link rel="icon" href="/icon.svg">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,Tahoma,Arial;background:#111;color:#f5eeda}
@@ -1417,7 +1417,7 @@ function registerFcm(){try{
 }catch(e){}}
 async function initPush(){
   if(!('serviceWorker' in navigator))return;
-  try{swReg=await navigator.serviceWorker.register('/sw.js?v=46');}catch(e){}
+  try{swReg=await navigator.serviceWorker.register('/sw.js?v=47');}catch(e){}
   if(token&&'Notification' in window&&Notification.permission==='granted')
     subscribePush().catch(()=>{});}
 function urlB64ToUint8(str){const pad='='.repeat((4-str.length%4)%4);
@@ -2234,6 +2234,38 @@ async function buildIceConfig(){
 /* v45: صوتك ما يوصل؟ نراقب الميكروفون وبيانات الصوت الصادرة فعلياً */
 let userMuted=false,audioWatchTimer=null,lastAudioBytes=-1,micFixN=0,audioStallN=0;
 let micModeN=0,lastInboundBytes=-1,inboundStallN=0,lastAudioRetryAt=0,connectedAt=0;
+/* v47: الميكروفون الخارجي (سماعة سلك/بلوتوث/USB) — WebView كان يلتقط
+   ميكروفون الجوال الداخلي حتى والسماعة موصلة، فصوت السماعة ما يشتغل.
+   نفضّل جهاز الميكروفون الخارجي برقمه، ولو وصل/انفصل أثناء المكالمة
+   نعيد التقاط الميكروفون منه وحده، والتطبيق الأصلي يوجّه صوت المكالمة
+   للسماعة (بلوتوث SCO/سلك) من جهة النظام أيضاً */
+let preferredMicId='',preferredMicLabel='';
+function nativeCallAudio(on){try{
+  if(window.HatamiAndroid&&HatamiAndroid.callAudio)
+    HatamiAndroid.callAudio(on?'1':'0');}catch(e){}}
+async function pickExternalMic(){
+  preferredMicId='';preferredMicLabel='';
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices)
+      return '';
+    const devs=(await navigator.mediaDevices.enumerateDevices())
+      .filter(d=>d.kind==='audioinput'&&d.deviceId&&
+        d.deviceId!=='default'&&d.deviceId!=='communications');
+    let best=null,bestScore=0;
+    for(const d of devs){
+      const l=(d.label||'').toLowerCase();let score=0;
+      if(/headset|headphone|bluetooth|wired|usb|سماعة|بلوتوث/.test(l))score=10;
+      else if(/speakerphone|earpiece|built-in|builtin|internal/.test(l))score=-5;
+      if(score>bestScore){bestScore=score;best=d;}}
+    // بلا أسماء (قبل الإذن) ما نخمّن؛ بعد الإذن تطلع الأسماء ونختار
+    if(best){preferredMicId=best.deviceId;preferredMicLabel=best.label||'';}
+  }catch(e){}
+  return preferredMicId;}
+function micConstraints(mode,exact){
+  const base=(mode===true)?{}:{...mode};
+  if(preferredMicId)
+    base.deviceId=exact?{exact:preferredMicId}:{ideal:preferredMicId};
+  return base;}
 function micTrack(){return localStream&&localStream.getAudioTracks()[0];}
 function micProblem(){
   const t=micTrack();
@@ -2252,7 +2284,11 @@ const MIC_MODES=[
   {echoCancellation:true,noiseSuppression:true,autoGainControl:true}];
 async function acquireMic(mode){
   const m=MIC_MODES[(mode==null?micModeN:mode)%MIC_MODES.length];
-  const tries=[{audio:m},{audio:true}];
+  // v47: الخارجي أولاً برقمه بالضبط، ثم تقريبياً، ثم أي ميكروفون
+  const tries=preferredMicId
+    ?[{audio:micConstraints(m,true)},{audio:micConstraints(m,false)},
+      {audio:m},{audio:true}]
+    :[{audio:m},{audio:true}];
   let lastErr=null;
   for(const c of tries){
     try{const st=await navigator.mediaDevices.getUserMedia(c);
@@ -2268,6 +2304,8 @@ function watchMicTrack(t){
 async function fixMic(force){
   if(!call||!localStream||(!force&&micFixN>2))return false;
   micFixN++;micModeN++; // v46: كل إعادة بوضع ميكروفون مختلف
+  if(micFixN>3&&preferredMicId){preferredMicId='';preferredMicLabel='';
+    diag('🎤 الميكروفون الخارجي صامت، رجعت لميكروفون الجوال');}
   try{
     const t=await acquireMic();t.enabled=!userMuted;
     const old=micTrack();
@@ -2296,6 +2334,23 @@ async function syncAudioSender(pc){
   if(!sender)return false;
   if(t&&sender.track!==t)await sender.replaceTrack(t).catch(()=>{});
   return true;}
+/* v47: وصلت/انفصلت سماعة أثناء المكالمة؟ أعد التقاط الميكروفون من
+   الجهاز الصح وحده دون قطع المكالمة */
+let micDeviceBusy=false;
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
+  navigator.mediaDevices.addEventListener('devicechange',async()=>{
+    if(!call||!localStream||micDeviceBusy)return;
+    micDeviceBusy=true;
+    try{nativeCallAudio(true);
+      const before=preferredMicId;await pickExternalMic();
+      const cur=(micTrack()&&micTrack().getSettings&&
+        micTrack().getSettings().deviceId)||'';
+      if(preferredMicId!==cur&&(preferredMicId||before)){
+        micFixN=0;
+        if(await fixMic(true))
+          diag(preferredMicId?'🎧 الميكروفون الخارجي شغال'
+            :'🎤 رجع ميكروفون الجوال');}
+    }catch(e){}finally{micDeviceBusy=false;}});
 function startAudioWatch(){stopAudioWatch();lastAudioBytes=-1;lastInboundBytes=-1;inboundStallN=0;
   audioWatchTimer=setInterval(checkAudio,3000);}
 function stopAudioWatch(){clearInterval(audioWatchTimer);audioWatchTimer=null;}
@@ -2344,6 +2399,11 @@ let camFacing='user',callSwapped=false,switchingCam=false;
 /* v24: مشاركة الشاشة تستبدل مسار الكاميرا عند الطرف الثاني وترجع له
    عند الإيقاف. الكاميرا تبقى حية محلياً لكن لا تُرسل أثناء المشاركة */
 let screenTrack=null,sharingScreen=false,shareBusy=false;
+/* v47: مشاركة الشاشة في تطبيق الجوال — WebView أندرويد لا يدعم
+   getDisplayMedia أصلاً، فالالتقاط أصلي (MediaProjection في APK 2.0)
+   وتصل الإطارات للصفحة فترسمها على canvas ومسارها يروح للطرف الثاني
+   مثل مسار الكاميرا بالضبط */
+let nativeSharing=false,screenCanvas=null,screenPollOn=false;
 let callStartedAt=0,callClockTimer=null;
 let pollBusy=false,iceRestartT={},iceRestartN={},offerBusy={},lastOfferAt={};
 /* v21: سواد الصورة — عنصر الفيديو لازم يكون مكتوماً دائماً (الصوت يمشي
@@ -2530,6 +2590,7 @@ async function getMedia(kind){
     throw new Error('هذا المتصفح ما يدعم المكالمات، افتح التطبيق المثبّت');
   localStream=new MediaStream();let camErr=null,audErr=null;
   userMuted=false;micFixN=0;micModeN=0;connectedAt=0;
+  nativeCallAudio(true);await pickExternalMic(); // v47
   $('muteBtn').querySelector('span').textContent='كتم';
   $('muteBtn').classList.remove('off');
   // v46: صوت وصورة بطلب واحد أولاً؛ طلب الكاميرا منفصلاً بعد الميكروفون
@@ -2537,7 +2598,7 @@ async function getMedia(kind){
   let combined=false;
   if(kind==='video'){
     try{const st=await navigator.mediaDevices.getUserMedia({
-      audio:MIC_MODES[micModeN%MIC_MODES.length],
+      audio:micConstraints(MIC_MODES[micModeN%MIC_MODES.length],false),
       video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
       st.getTracks().forEach(t=>localStream.addTrack(t));
       const mt=micTrack();if(mt){mt.enabled=true;watchMicTrack(mt);}
@@ -2552,6 +2613,20 @@ async function getMedia(kind){
       catch(e){camErr=e;}}}
   if(!localStream.getTracks().length)
     throw new Error(mediaErrText(camErr||audErr,kind==='video'?'الكاميرا والميكروفون':'الميكروفون'));
+  // v47: أسماء الأجهزة تطلع بعد الإذن؛ لو فيه ميكروفون خارجي والمسار
+  // الحالي من جهاز ثانٍ، بدّل له الآن قبل ما تبدأ المكالمة فعلياً
+  try{const before=preferredMicId;await pickExternalMic();
+    const cur=(micTrack()&&micTrack().getSettings&&
+      micTrack().getSettings().deviceId)||'';
+    if(preferredMicId&&preferredMicId!==cur){
+      const t=await acquireMic(0);t.enabled=true;
+      const old=micTrack();
+      if(old){try{old.stop();}catch(e){}localStream.removeTrack(old);}
+      localStream.addTrack(t);watchMicTrack(t);
+      setTimeout(()=>diag('🎧 الميكروفون الخارجي شغال'),400);}
+    else if(preferredMicId)
+      setTimeout(()=>diag('🎧 الميكروفون الخارجي شغال'),400);
+  }catch(e){}
   $('callOverlay').classList.toggle('video-mode',kind==='video');
   attachLocalVideo();
   if(audErr)setTimeout(()=>diag(micProblem()+' '+mediaErrText(audErr,'الميكروفون')),300);
@@ -2840,6 +2915,11 @@ function cleanupCall(){callStartGen++;stopRingtone();call=null;pendingIce={};
   $('camBtn').classList.remove('off');
   if(screenTrack){try{screenTrack.stop();}catch(e){}screenTrack=null;}
   sharingScreen=false;shareBusy=false;updateShareBtn();
+  screenPollOn=false; // v47: أوقف التقاط الشاشة الأصلي وتوجيه السماعة
+  if(nativeSharing){try{
+    if(window.HatamiAndroid&&HatamiAndroid.stopScreenShare)
+      HatamiAndroid.stopScreenShare();}catch(e){}nativeSharing=false;}
+  screenCanvas=null;nativeCallAudio(false);
   Object.values(pcs).forEach(pc=>pc.close());pcs={};
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
   $('remoteVideo').srcObject=null;$('remoteAudio').srcObject=null;
@@ -2872,10 +2952,53 @@ async function replaceVideoEverywhere(track){
         par.encodings[0].maxFramerate=sharingScreen?15:24;
         sender.setParameters(par).catch(()=>{});}catch(e){}}
     else if(track){pc.addTrack(track,localStream);makeOffer(+pid,false);}}}
+async function startNativeScreenTrack(){
+  if(!localStream||sharingScreen)return;
+  screenCanvas=document.createElement('canvas');
+  screenCanvas.width=720;screenCanvas.height=1280;
+  const ctx=screenCanvas.getContext('2d');
+  ctx.fillStyle='#0b141a';ctx.fillRect(0,0,720,1280);
+  const stream=screenCanvas.captureStream(10);
+  const t=stream.getVideoTracks()[0];
+  if(!t)throw new Error('no canvas track');
+  try{t.contentHint='detail';}catch(e){}
+  screenTrack=t;sharingScreen=true;nativeSharing=true;
+  t.onended=()=>{if(sharingScreen)stopShareScreen();};
+  await replaceVideoEverywhere(t);
+  attachLocalVideo();updateShareBtn();
+  diag('أنت تشارك شاشتك الآن 🖥️ اضغط زر الشاشة مرة ثانية للإيقاف');
+  screenPollOn=true;
+  (async()=>{while(screenPollOn&&nativeSharing){
+    try{const r=await fetch('https://hatami.local/screen-frame?t='+
+        Date.now(),{cache:'no-store'});
+      if(r.ok){const bmp=await createImageBitmap(await r.blob());
+        if(screenCanvas.width!==bmp.width||screenCanvas.height!==bmp.height){
+          screenCanvas.width=bmp.width;screenCanvas.height=bmp.height;}
+        screenCanvas.getContext('2d').drawImage(bmp,0,0);
+        if(bmp.close)bmp.close();}}
+    catch(e){await new Promise(r=>setTimeout(r,300));}
+    await new Promise(r=>setTimeout(r,90));}})();}
+/* التطبيق الأصلي يرد هنا: بدأت/وقفت/انرفضت مشاركة الشاشة */
+window.__hatamiScreen=async(state,msg)=>{
+  shareBusy=false;const b=$('shareBtn');if(b)b.disabled=false;
+  if(state==='started'){try{await startNativeScreenTrack();}
+    catch(e){diag('ما قدرنا نبدأ مشاركة الشاشة، جرّب مرة ثانية.');}}
+  else if(state==='stopped'){if(sharingScreen)await stopShareScreen(true);}
+  else diag(msg||'ما بدأت مشاركة الشاشة، جرّب مرة ثانية.');};
 async function toggleShareScreen(){
   if(!localStream||shareBusy)return;
   if(sharingScreen){await stopShareScreen();return;}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){
+    // v47: في تطبيق الجوال الالتقاط أصلي؛ المتصفح بلا دعم يبقى بلا مشاركة
+    if(window.HatamiAndroid&&HatamiAndroid.startScreenShare){
+      shareBusy=true;$('shareBtn').disabled=true;
+      diag('وافق على مشاركة الشاشة من نافذة الجوال…');
+      try{HatamiAndroid.startScreenShare();}
+      catch(e){shareBusy=false;$('shareBtn').disabled=false;
+        diag('ما قدرنا نبدأ مشاركة الشاشة، حدّث التطبيق وجرّب مرة ثانية.');}
+      setTimeout(()=>{if(shareBusy&&!sharingScreen){shareBusy=false;
+        $('shareBtn').disabled=false;}},60000);
+      return;}
     diag('مشاركة الشاشة ما يدعمها هذا الجوال/التطبيق. جرّبها من متصفح كمبيوتر، أو حدّث التطبيق إن نزلت نسخة تدعمها.');
     return;}
   shareBusy=true;$('shareBtn').disabled=true;
@@ -2898,9 +3021,14 @@ async function toggleShareScreen(){
       diag('ما بدأت مشاركة الشاشة: إما ألغيت الاختيار، أو الجوال/التطبيق ما يسمح بها. جرّب مرة ثانية أو من متصفح كمبيوتر.');
     else diag('ما قدرنا نبدأ مشاركة الشاشة، جرّب مرة ثانية.');
   }finally{shareBusy=false;$('shareBtn').disabled=false;}}
-async function stopShareScreen(){
+async function stopShareScreen(fromNative){
   if(!sharingScreen&&!screenTrack)return;
   const st=screenTrack;sharingScreen=false;screenTrack=null;
+  screenPollOn=false; // v47
+  if(nativeSharing&&!fromNative){try{
+    if(window.HatamiAndroid&&HatamiAndroid.stopScreenShare)
+      HatamiAndroid.stopScreenShare();}catch(e){}}
+  nativeSharing=false;screenCanvas=null;
   if(st){st.onended=null;try{st.stop();}catch(e){}}
   let cam=localStream&&localStream.getVideoTracks()[0];
   if((!cam||cam.readyState!=='live')&&localStream){

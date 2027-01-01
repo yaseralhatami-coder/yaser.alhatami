@@ -2136,7 +2136,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate' });
       return res.end(JSON.stringify({ name: 'دردشة الحطامي', short_name: 'الحطامي',
-        start_url: '/?v=46', display: 'standalone', dir: 'rtl', lang: 'ar',
+        start_url: '/?v=47', display: 'standalone', dir: 'rtl', lang: 'ar',
         background_color: '#0b141a', theme_color: '#075e54',
         icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml',
           purpose: 'any' }] }));
